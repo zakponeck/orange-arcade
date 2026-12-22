@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Orange Arcade — núcleo arcade libre MAME 2003-Plus (libretro),
+# licencia MAME no comercial: app gratis, no se vende.
+# Fuente: https://github.com/libretro/mame2003-plus-libretro
+# Requiere JDK 17, Android SDK 35/build-tools 35 y NDK r26.
+set -euo pipefail
+cd "$(dirname "$0")"; ROOT="$PWD"; WORK="${WORK:-$ROOT/.build}"; mkdir -p "$WORK"
+export PATH="$JAVA_HOME/bin:$PATH"
+ABIS="${ABIS:-arm64-v8a armeabi-v7a x86_64 x86}"
+MAME_COMMIT="a5b964d727f9079fa15f1e86d4d24fa5e245d094" # antes de #2247, que rompe la compilación
+
+# 1) Núcleo (fuente pública, licencia en docs/LICENCIAS.md y assets)
+if [ ! -d "$WORK/mame/.git" ]; then
+  git clone https://github.com/libretro/mame2003-plus-libretro.git "$WORK/mame"
+  git -C "$WORK/mame" checkout -q "$MAME_COMMIT"
+fi
+echo "MAME 2003-Plus $(git -C "$WORK/mame" rev-parse HEAD)"
+cp "$WORK/mame/LICENSE.md" app/src/main/assets/LICENSE-MAME2003-Plus.txt
+
+rm -rf "$WORK/apk"; mkdir -p "$WORK/apk/lib"
+for ABI in $ABIS; do
+  echo "=== MAME 2003-Plus $ABI ==="
+  (cd "$WORK/mame/jni" && "$ANDROID_NDK_HOME/ndk-build" -j"$(nproc)" \
+     APP_ABI="$ABI" APP_PLATFORM=android-24 APP_OPTIM=release NDK_PROJECT_PATH=. \
+     APP_BUILD_SCRIPT=./Android.mk NDK_APPLICATION_MK=./Application.mk)
+  mkdir -p "$WORK/apk/lib/$ABI"
+  cp "$(find "$WORK/mame/jni/libs/$ABI" -name '*.so' | head -1)" "$WORK/apk/lib/$ABI/libmame.so"
+
+  echo "=== Puente Orange $ABI ==="
+  case "$ABI" in
+    arm64-v8a) TRIPLE=aarch64-linux-android24;;
+    armeabi-v7a) TRIPLE=armv7a-linux-androideabi24;;
+    x86_64) TRIPLE=x86_64-linux-android24;;
+    x86) TRIPLE=i686-linux-android24;;
+  esac
+  "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
+    --target="$TRIPLE" -O3 -DNDEBUG -fPIC -shared -Wl,-z,max-page-size=16384 \
+    -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+    app/src/main/cpp/orange_bridge.c -o "$WORK/apk/lib/$ABI/liborange.so" -ldl -llog
+  for so in "$WORK/apk/lib/$ABI"/*.so; do
+    "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$so" || true
+  done
+done
+
+# 2) Recursos + Java -> dex
+BT="$ANDROID_HOME/build-tools/35.0.0"; PLATFORM="$ANDROID_HOME/platforms/android-35/android.jar"
+rm -rf "$WORK/classes" "$WORK/gen"; mkdir -p "$WORK/classes"
+"$BT/aapt2" compile --dir app/src/main/res -o "$WORK/res.zip"
+"$BT/aapt2" link -o "$WORK/unsigned.apk" -I "$PLATFORM" \
+  --manifest app/src/main/AndroidManifest.xml -A app/src/main/assets "$WORK/res.zip" \
+  --java "$WORK/gen" --min-sdk-version 24 --target-sdk-version 35
+find app/src/main/java "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
+javac -encoding UTF-8 -source 17 -target 17 -cp "$PLATFORM" -d "$WORK/classes" @"$WORK/sources.txt"
+"$BT/d8" --lib "$PLATFORM" --min-api 24 --output "$WORK" $(find "$WORK/classes" -name '*.class')
+
+# 3) Empaquetar (resources.arsc y .so sin comprimir), alinear y firmar
+cp "$WORK/unsigned.apk" "$WORK/orange.apk"
+(cd "$WORK" && zip -q orange.apk classes.dex && zip -q -r orange.apk apk/lib)
+python3 - "$WORK" <<'PY'
+import zipfile, shutil, sys, os
+os.chdir(sys.argv[1])
+src=zipfile.ZipFile('orange.apk'); out=zipfile.ZipFile('orange2.apk','w',zipfile.ZIP_DEFLATED)
+for item in src.infolist():
+    name=item.filename[4:] if item.filename.startswith('apk/') else item.filename
+    comp=zipfile.ZIP_STORED if name.endswith('.so') or name=='resources.arsc' else zipfile.ZIP_DEFLATED
+    out.writestr(zipfile.ZipInfo(name),src.read(item.filename),compress_type=comp)
+out.close(); src.close(); shutil.move('orange2.apk','orange.apk')
+PY
+"$BT/zipalign" -f -p 4 "$WORK/orange.apk" "$WORK/orange-aligned.apk"
+KEYSTORE="${ORANGE_KEYSTORE:-$HOME/workspace/orange-arcade-signing/orange-arcade.p12}"
+if [ -n "${ORANGE_KEYSTORE_PASSWORD:-}" ]; then PASS="$ORANGE_KEYSTORE_PASSWORD"
+else PASS="$(cat "$HOME/workspace/orange-arcade-signing/password.txt")"; fi
+VERSION="$(grep -o 'android:versionName="[^"]*"' app/src/main/AndroidManifest.xml | cut -d'"' -f2)"
+OUT="$ROOT/Orange-Arcade-v$VERSION.apk"
+"$BT/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-pass "pass:$PASS" \
+  --out "$OUT" "$WORK/orange-aligned.apk"
+"$BT/apksigner" verify --print-certs "$OUT" | head -3
+ls -la "$OUT"
+unzip -l "$OUT" | grep -E "lib/.*\.so" || true
+echo "OK $OUT"

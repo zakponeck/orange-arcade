@@ -1,0 +1,10 @@
+Orange Arcade
+Creditos: zakponeck
+vargvikernes05@gmail.com
+
+Nucleo arcade: MAME 2003-Plus (libretro), licencia MAME no comercial:
+esta app es gratis y no se vende. Fuente: https://github.com/libretro/mame2003-plus-libretro
+Puente libretro y app: codigo propio de zakponeck, publicado en
+https://github.com/zakponeck/orange-arcade con build.sh para recompilar.
+
+No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.
