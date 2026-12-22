@@ -25,6 +25,9 @@ public class MainActivity extends Activity {
     List<File> games=new ArrayList<>(), shown=new ArrayList<>();
     String filter="Todos"; File coverTarget;
     EditText search; ListView list; TextView status; SharedPreferences prefs;
+    BaseAdapter adapter; final Map<String,Bitmap> coverCache=new HashMap<>();
+    final Map<String,Integer> stateCounts=new HashMap<>();
+    final Handler ui=new Handler(Looper.getMainLooper()); Runnable pendingFilter; boolean created;
 
     File romsDir(){ File f=new File(getFilesDir(),"roms"); f.mkdirs(); return f; }
     static boolean isSnes(File f){ return false; }
@@ -48,8 +51,13 @@ public class MainActivity extends Activity {
         super.onCreate(b); prefs=getSharedPreferences("orange",MODE_PRIVATE); applySkin();
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(grad(CARD,BG,0)); root.setPadding(dp(16),dp(20),dp(16),dp(12));
+        // Insets reales: notch, barra de estado y navegación no tapan la biblioteca
+        root.setOnApplyWindowInsetsListener((v,ins)->{
+            root.setPadding(dp(16)+ins.getSystemWindowInsetLeft(),dp(16)+ins.getSystemWindowInsetTop(),
+                dp(16)+ins.getSystemWindowInsetRight(),dp(12)+ins.getSystemWindowInsetBottom());
+            return ins; });
         TextView title=new TextView(this); title.setText("🍊 ORANGE ARCADE");
-        title.setTextColor(Color.WHITE); title.setTextSize(28); title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(Color.WHITE); title.setTextSize(28); title.setMaxLines(2); title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView sub=new TextView(this);
         sub.setText("Tu sala arcade de bolsillo · MAME 2003-Plus · sin juegos ni BIOS incluidos");
@@ -72,21 +80,31 @@ public class MainActivity extends Activity {
             chips.addView(btn(f,v->{filter=f; refresh();}));
         root.addView(chips);
         search=new EditText(this); search.setHint("Buscar juego…"); search.setTextColor(Color.WHITE);
-        search.setHintTextColor(MUTED); search.setSingleLine(true); search.setBackground(round(CARD,dp(24),ORANGE)); search.setPadding(dp(18),dp(12),dp(18),dp(12));
+        search.setHintTextColor(MUTED); search.setSingleLine(true); search.setMinHeight(dp(52));
+        search.setTextSize(16); search.setContentDescription("Buscar juego");
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setBackground(round(CARD,dp(24),ORANGE)); search.setPadding(dp(18),dp(12),dp(18),dp(12));
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
-            public void onTextChanged(CharSequence s,int a,int b,int c){ refresh(); }
+            public void onTextChanged(CharSequence s,int a,int b,int c){
+                // Debounce: filtrar sin re-escanear disco en cada tecla
+                if(pendingFilter!=null)ui.removeCallbacks(pendingFilter);
+                pendingFilter=MainActivity.this::applyFilter; ui.postDelayed(pendingFilter,180); }
             public void afterTextChanged(Editable s){} });
         root.addView(search);
-        status=new TextView(this); status.setTextColor(MUTED); status.setPadding(dp(4),dp(8),dp(4),dp(8)); root.addView(status);
-        list=new ListView(this); list.setDividerHeight(10);
+        status=new TextView(this); status.setTextColor(MUTED); status.setTextSize(14); status.setPadding(dp(4),dp(8),dp(4),dp(8)); root.addView(status);
+        list=new ListView(this); list.setDividerHeight(dp(8)); list.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        list.setFastScrollEnabled(true); list.setClipToPadding(false); list.setPadding(0,dp(2),0,dp(8));
         list.setOnItemClickListener((p,v,i,id)->play(shown.get(i)));
         list.setOnItemLongClickListener((p,v,i,id)->{ gameMenu(shown.get(i)); return true; });
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(root); refresh();
+        adapter=makeAdapter(); list.setAdapter(adapter);
+        setContentView(root); root.requestApplyInsets(); refresh();
     }
     Button btn(String t,View.OnClickListener l){
         Button b=new Button(this); b.setText(t); b.setAllCaps(false); b.setMinHeight(dp(52));
+        b.setTextSize(14); b.setSingleLine(false); b.setMaxLines(2);
+        b.setPadding(dp(6),dp(8),dp(6),dp(8)); b.setContentDescription(t);
         b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(grad(ORANGE,ORANGE2,dp(26))); b.setOnClickListener(l);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1); lp.setMargins(4,10,4,10);
@@ -100,6 +118,16 @@ public class MainActivity extends Activity {
     void refresh(){
         games.clear(); collect(romsDir());
         Collections.sort(games,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
+        stateCounts.clear();
+        for(File f:games){
+            int states=0; File sd=new File(getFilesDir(),"states/"+base(f));
+            String[] names=sd.isDirectory()?sd.list():null;
+            if(names!=null) for(String s:names) if(s.endsWith(".state")) states++;
+            stateCounts.put(f.getName(),states);
+        }
+        applyFilter();
+    }
+    void applyFilter(){
         String q=search==null?"":search.getText().toString().toLowerCase(Locale.ROOT).trim();
         shown.clear();
         for(File f:games){
@@ -107,39 +135,57 @@ public class MainActivity extends Activity {
             if(!q.isEmpty()&&!f.getName().toLowerCase(Locale.ROOT).contains(q)) continue;
             shown.add(f);
         }
-        status.setText(shown.isEmpty()?"Sin juegos todavía · toca ＋ ROMs e importa tus ZIP arcade":shown.size()+" juegos · "+filter+" · toca para jugar, mantén para opciones");
-        list.setAdapter(new BaseAdapter(){
+        status.setText(shown.isEmpty()
+            ?(games.isEmpty()?"Sin juegos todavía · toca ＋ ROMs e importa tus ZIP arcade"
+                             :"Ningún juego coincide con la búsqueda o el filtro")
+            :shown.size()+" juegos · "+filter+" · toca para jugar, mantén para opciones");
+        if(adapter!=null)adapter.notifyDataSetChanged();
+    }
+    BaseAdapter makeAdapter(){
+        return new BaseAdapter(){
             public int getCount(){return shown.size();}
             public Object getItem(int i){return shown.get(i);}
-            public long getItemId(int i){return i;}
+            public long getItemId(int i){return shown.get(i).getAbsolutePath().hashCode();}
+            public boolean hasStableIds(){return true;}
             public View getView(int i,View v,ViewGroup p){
                 File f=shown.get(i);
-                LinearLayout row=new LinearLayout(MainActivity.this);
-                row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(12,12,12,12);
-                row.setBackground(round(CARD,dp(20),ORANGE));
-                ImageView img=new ImageView(MainActivity.this);
-                img.setImageBitmap(cover(f)); img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                row.addView(img,new LinearLayout.LayoutParams(150,190));
-                LinearLayout col=new LinearLayout(MainActivity.this);
-                col.setOrientation(LinearLayout.VERTICAL); col.setPadding(24,6,6,6);
-                TextView name=new TextView(MainActivity.this);
+                ImageView img; TextView name,meta; Button play;
+                if(v==null){
+                    LinearLayout row=new LinearLayout(MainActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(dp(12),dp(12),dp(12),dp(12));
+                    row.setBackground(round(CARD,dp(20),ORANGE)); row.setMinimumHeight(dp(104));
+                    img=new ImageView(MainActivity.this);
+                    img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    row.addView(img,new LinearLayout.LayoutParams(dp(64),dp(80)));
+                    LinearLayout col=new LinearLayout(MainActivity.this);
+                    col.setOrientation(LinearLayout.VERTICAL); col.setPadding(dp(14),dp(2),dp(2),dp(2));
+                    name=new TextView(MainActivity.this);
+                    name.setTextColor(Color.WHITE); name.setTextSize(18); name.setMaxLines(2);
+                    name.setEllipsize(TextUtils.TruncateAt.END); col.addView(name);
+                    meta=new TextView(MainActivity.this);
+                    meta.setTextColor(MUTED); meta.setTextSize(14); meta.setMaxLines(2); col.addView(meta);
+                    play=new Button(MainActivity.this); play.setText("▶ Jugar"); play.setAllCaps(false);
+                    play.setTextColor(Color.WHITE); play.setTypeface(Typeface.DEFAULT_BOLD);
+                    play.setTextSize(15); play.setPadding(dp(10),dp(8),dp(10),dp(8));
+                    play.setBackground(grad(ORANGE,ORANGE2,dp(22))); play.setMinHeight(dp(48));
+                    col.addView(play);
+                    row.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+                    row.setTag(new Object[]{img,name,meta,play});
+                    v=row;
+                } else {
+                    Object[] h=(Object[])v.getTag();
+                    img=(ImageView)h[0]; name=(TextView)h[1]; meta=(TextView)h[2]; play=(Button)h[3];
+                }
+                img.setImageBitmap(cover(f)); img.setContentDescription("Carátula de "+base(f));
                 name.setText((prefs.getBoolean("fav_"+f.getName(),false)?"★ ":"")+base(f));
-                name.setTextColor(Color.WHITE); name.setTextSize(19); name.setMaxLines(2);
-                col.addView(name);
                 long mins=prefs.getLong("time_"+f.getName(),0)/60000;
-                int states=0; File sd=new File(getFilesDir(),"states/"+base(f));
-                if(sd.isDirectory()&&sd.list()!=null) for(String s:sd.list()) if(s.endsWith(".state")) states++;
-                TextView meta=new TextView(MainActivity.this);
+                int states=stateCounts.containsKey(f.getName())?stateCounts.get(f.getName()):0;
                 meta.setText(system(f)+" · "+(f.length()/1024)+" KB · estados "+states+"/10 · jugado "+mins+" min");
-                meta.setTextColor(MUTED); meta.setTextSize(14); col.addView(meta);
-                Button play=new Button(MainActivity.this); play.setText("▶ Jugar"); play.setAllCaps(false);
-                play.setTextColor(Color.WHITE); play.setTypeface(Typeface.DEFAULT_BOLD);
-                play.setBackground(grad(ORANGE,ORANGE2,dp(22))); play.setMinHeight(dp(48));
-                play.setOnClickListener(x->play(f)); col.addView(play);
-                row.addView(col,new LinearLayout.LayoutParams(0,-2,1));
-                return row;
+                play.setContentDescription("Jugar "+base(f));
+                play.setOnClickListener(x->play(f));
+                return v;
             }
-        });
+        };
     }
     void collect(File d){
         File[] fs=d.listFiles(); if(fs==null)return;
@@ -148,8 +194,13 @@ public class MainActivity extends Activity {
                 for(String e:EXT) if(n.endsWith(e)){ games.add(f); break; } } }
     }
     Bitmap cover(File f){
+        Bitmap cached=coverCache.get(base(f));
+        if(cached!=null)return cached;
         File c=new File(getFilesDir(),"covers/"+base(f)+".png");
-        if(c.isFile()){ Bitmap b=BitmapFactory.decodeFile(c.getAbsolutePath()); if(b!=null)return b; }
+        if(c.isFile()){
+            BitmapFactory.Options o=new BitmapFactory.Options(); o.inSampleSize=2;
+            Bitmap b=BitmapFactory.decodeFile(c.getAbsolutePath(),o);
+            if(b!=null){ coverCache.put(base(f),b); return b; } }
         Bitmap b=Bitmap.createBitmap(300,380,Bitmap.Config.ARGB_8888);
         Canvas cv=new Canvas(b);
         cv.drawColor(ORANGE);
@@ -158,6 +209,7 @@ public class MainActivity extends Activity {
         cv.drawText(system(f),150,110,p); p.setTextSize(42);
         String t=base(f); if(t.length()>14)t=t.substring(0,14)+"…";
         cv.drawText(t,150,220,p); cv.drawText("🍊",150,320,p);
+        coverCache.put(base(f),b);
         return b;
     }
     void play(File f){ playNet(f,null,null,null); }
@@ -187,6 +239,7 @@ public class MainActivity extends Activity {
         if(items!=null) for(int i=0;i<items.length;i++){ final int idx=i;
             Button b=new Button(this); b.setText(items[i]); b.setAllCaps(false);
             b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight(dp(54));
+            b.setTextSize(16); b.setSingleLine(false); b.setPadding(dp(14),dp(10),dp(14),dp(10));
             b.setBackground(round(CARD,dp(18),ORANGE));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.setMargins(0,dp(6),0,dp(6));
             b.setLayoutParams(lp); b.setOnClickListener(v->{d.dismiss(); if(pick!=null)pick.accept(idx);});
@@ -220,7 +273,7 @@ public class MainActivity extends Activity {
             });
     }
     void settings(){
-        sheet("⚙ Ajustes","Orange Arcade v1.2\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
+        sheet("⚙ Ajustes","Orange Arcade v1.2.1\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
             "Núcleo: MAME 2003-Plus (libretro), licencia MAME no comercial: esta app es gratis y no se vende.\n"+
             "Puente libretro propio. Licencia completa dentro del APK (assets).\n\n"+
             "APK universal: arm64-v8a, armeabi-v7a, x86_64 y x86. Android 7+.\n"+
@@ -229,6 +282,8 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME con ＋ ROMs y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
+            "v1.2.1: pulido de fluidez (biblioteca con reciclado y caché de carátulas, búsqueda sin re-escanear), "+
+            "controles táctiles de al menos 48dp, textos completos e insets de notch/navegación.\n"+
             "v1.2: multijugador WiFi 2P (código de sala o IP, misma red y mismo ZIP), "+
             "carátulas online solo al pedirlas, hiscores locales con exportar, torneos locales, "+
             "skins de cabina y shaders CRT/LCD/scanlines.",
@@ -435,6 +490,7 @@ public class MainActivity extends Activity {
             try(OutputStream o=new FileOutputStream(new File(dir,base(coverTarget)+".png"))){
                 bmp.compress(Bitmap.CompressFormat.PNG,100,o);
             }
+            coverCache.remove(base(coverTarget));
         }
         coverTarget=null;
     }
@@ -558,6 +614,7 @@ public class MainActivity extends Activity {
     }
     EditText input(String hint){
         EditText e=new EditText(this); e.setHint(hint); e.setSingleLine(true);
+        e.setMinHeight(dp(52)); e.setTextSize(16);
         e.setTextColor(Color.WHITE); e.setHintTextColor(MUTED);
         e.setBackground(round(CARD,dp(16),ORANGE)); e.setPadding(dp(16),dp(12),dp(16),dp(12));
         return e;
@@ -622,13 +679,14 @@ public class MainActivity extends Activity {
             try{
                 HttpURLConnection c=(HttpURLConnection)new URL(u).openConnection();
                 c.setConnectTimeout(6000); c.setReadTimeout(8000);
-                c.setRequestProperty("User-Agent","OrangeArcade/1.2 (zakponeck)");
+                c.setRequestProperty("User-Agent","OrangeArcade/1.2.1 (zakponeck)");
                 if(c.getResponseCode()!=200)continue;
                 Bitmap bmp=BitmapFactory.decodeStream(c.getInputStream());
                 if(bmp==null)continue;
                 File dir=new File(getFilesDir(),"covers"); dir.mkdirs();
                 try(OutputStream o=new FileOutputStream(new File(dir,base(f)+".png"))){
                     bmp.compress(Bitmap.CompressFormat.PNG,100,o); }
+                coverCache.remove(base(f));
                 return true;
             }catch(Exception ignored){}
         }
@@ -965,5 +1023,8 @@ public class MainActivity extends Activity {
         ed.apply();
     }
 
-    @Override protected void onResume(){ super.onResume(); if(list!=null)refresh(); }
+    // Al volver de un juego: tiempo/estados al día sin perder scroll (adapter reciclado);
+    // se salta el primer onResume tras onCreate para no escanear dos veces.
+    @Override protected void onResume(){ super.onResume();
+        if(list!=null&&created)refresh(); created=true; }
 }

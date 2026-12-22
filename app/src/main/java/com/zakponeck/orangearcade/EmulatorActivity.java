@@ -22,6 +22,7 @@ public class EmulatorActivity extends Activity {
     int frameCount; AudioTrack audio; Thread gameThread;
     NetPlay net; String netMode, netCode, netIp; int localPort=0, localMask=0, remoteMaskState=0;
     volatile byte[] pendingState; TextView netStatus; int shader=0; int[] skinC;
+    int insetL,insetT,insetR,insetB;
     static final Object LOCK=new Object();
 
     // kind: 0=círculo, 1=pastilla, 2=d-pad (una sola cruz), 3=círculo pequeño
@@ -35,14 +36,14 @@ public class EmulatorActivity extends Activity {
             new Def("D-PAD",-3,.145f,.72f,142,142,2,ORANGE),
             new Def("B",Native.B,snes?.74f:.73f,.81f,68,68,0,snes?YELLOW:RED),
             new Def("A",Native.A,.885f,.665f,68,68,0,RED),
-            new Def("COIN",Native.SELECT,.405f,.935f,92,38,1,GREY),
-            new Def("START",Native.START,.575f,.935f,92,38,1,GREY),
-            new Def("☰",-1,.945f,.075f,46,46,3,ORANGE),
-            new Def("↶",-2,.055f,.075f,46,46,3,ORANGE)));
+            new Def("COIN",Native.SELECT,.405f,.925f,96,48,1,GREY),
+            new Def("START",Native.START,.575f,.925f,96,48,1,GREY),
+            new Def("☰",-1,.94f,.075f,52,52,3,ORANGE),
+            new Def("↶",-2,.06f,.075f,52,52,3,ORANGE)));
         if(snes){ d.add(new Def("Y",Native.Y,.595f,.665f,60,60,0,GREEN));
                   d.add(new Def("X",Native.X,.74f,.52f,60,60,0,BLUE));
-                  d.add(new Def("L",Native.L,.085f,.30f,78,42,1,GREY));
-                  d.add(new Def("R",Native.R,.915f,.30f,78,42,1,GREY)); }
+                  d.add(new Def("L",Native.L,.085f,.30f,84,48,1,GREY));
+                  d.add(new Def("R",Native.R,.915f,.30f,84,48,1,GREY)); }
         return d;
     }
     // v11: posiciones nuevas; se descartan las del diseño cuadrado anterior
@@ -71,6 +72,13 @@ public class EmulatorActivity extends Activity {
         shader=prefs.getInt("shader",0); skinC=Cabinet.skin(prefs.getInt("skin",0));
         smooth=shader!=4;
         root=new FrameLayout(this); root.setBackgroundColor(Color.BLACK);
+        // Insets: notch y navegación no tapan controles ni la píldora de red
+        root.setOnApplyWindowInsetsListener((v,ins)->{
+            insetL=ins.getSystemWindowInsetLeft(); insetT=ins.getSystemWindowInsetTop();
+            insetR=ins.getSystemWindowInsetRight(); insetB=ins.getSystemWindowInsetBottom();
+            if(netStatus!=null){ FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)netStatus.getLayoutParams();
+                lp.topMargin=insetT+(int)dp(10); netStatus.setLayoutParams(lp); }
+            layoutPad(); return ins; });
         view=new GameView(this); root.addView(view,new FrameLayout.LayoutParams(-1,-1));
         netStatus=new TextView(this); netStatus.setTextColor(Color.WHITE); netStatus.setTextSize(13);
         netStatus.setTypeface(Typeface.DEFAULT_BOLD); netStatus.setPadding((int)dp(14),(int)dp(6),(int)dp(14),(int)dp(6));
@@ -80,7 +88,7 @@ public class EmulatorActivity extends Activity {
         FrameLayout.LayoutParams nlp=new FrameLayout.LayoutParams(-2,-2);
         nlp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL; nlp.topMargin=(int)dp(10);
         root.addView(netStatus,nlp);
-        setContentView(root);
+        setContentView(root); root.requestApplyInsets();
         buildPad();
         if(!loadCore()){ toast("No se pudo cargar el núcleo"); finish(); return; }
         startedAt=System.currentTimeMillis(); running=true;
@@ -141,10 +149,12 @@ public class EmulatorActivity extends Activity {
             PadView btn=e.getValue(); float[] t=(float[])btn.getTag();
             int w=Math.round(dp(btn.def.w)*t[2]*global);
             int h=Math.round(dp(btn.def.h)*t[2]*global);
+            // Objetivo táctil mínimo 48dp aunque el usuario encoja el control
+            w=Math.max(w,(int)dp(48)); h=Math.max(h,(int)dp(48));
             w=Math.min(w,W); h=Math.min(h,H);
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,h);
-            lp.leftMargin=clamp(Math.round(t[0]*W-w/2f),0,Math.max(0,W-w));
-            lp.topMargin=clamp(Math.round(t[1]*H-h/2f),0,Math.max(0,H-h));
+            lp.leftMargin=clamp(Math.round(t[0]*W-w/2f),insetL,Math.max(insetL,W-w-insetR));
+            lp.topMargin=clamp(Math.round(t[1]*H-h/2f),insetT,Math.max(insetT,H-h-insetB));
             btn.setLayoutParams(lp);
         }
     }
@@ -175,7 +185,7 @@ public class EmulatorActivity extends Activity {
         final boolean[] dirs=new boolean[4]; // arriba, abajo, izquierda, derecha
         final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG), stroke=new Paint(Paint.ANTI_ALIAS_FLAG),
                     text=new Paint(Paint.ANTI_ALIAS_FLAG), shadow=new Paint(Paint.ANTI_ALIAS_FLAG);
-        PadView(Context c,Def d){ super(c); def=d;
+        PadView(Context c,Def d){ super(c); def=d; setContentDescription(d.name); setFocusable(true);
             stroke.setStyle(Paint.Style.STROKE); text.setColor(Color.WHITE);
             text.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));
             text.setTextAlign(Paint.Align.CENTER); shadow.setColor(Color.argb(90,0,0,0));
@@ -341,6 +351,7 @@ public class EmulatorActivity extends Activity {
     class GameView extends View{
         final ByteBuffer buf=ByteBuffer.allocateDirect(1024*768*2).order(ByteOrder.nativeOrder());
         Bitmap bmp, overlay; int bw,bh, ovW,ovH,ovShader=-1;
+        LinearGradient bgGrad; int gradW,gradH,gradSkin=-1; final RectF dest=new RectF();
         final Paint paint=new Paint(), framePaint=new Paint(Paint.ANTI_ALIAS_FLAG),
                     marquee=new Paint(Paint.ANTI_ALIAS_FLAG);
         GameView(Context c){super(c);
@@ -371,9 +382,12 @@ public class EmulatorActivity extends Activity {
         }
         @Override protected void onDraw(Canvas cv){
             // fondo de cabina con el skin elegido
-            LinearGradient bg=new LinearGradient(0,0,getWidth(),getHeight(),
-                skinC[1],skinC[0],Shader.TileMode.CLAMP);
-            paint.setShader(bg); cv.drawRect(0,0,getWidth(),getHeight(),paint); paint.setShader(null);
+            int skin=prefs.getInt("skin",0);
+            if(bgGrad==null||gradW!=getWidth()||gradH!=getHeight()||gradSkin!=skin){
+                bgGrad=new LinearGradient(0,0,getWidth(),getHeight(),
+                    skinC[1],skinC[0],Shader.TileMode.CLAMP);
+                gradW=getWidth(); gradH=getHeight(); gradSkin=skin; }
+            paint.setShader(bgGrad); cv.drawRect(0,0,getWidth(),getHeight(),paint); paint.setShader(null);
             int wh; synchronized(LOCK){ buf.rewind(); wh=Native.copyFrame(buf); }
             int w=wh&0xffff,h=(wh>>16)&0xffff; if(w==0||h==0)return;
             if(bmp==null||bw!=w||bh!=h){bmp=Bitmap.createBitmap(w,h,Bitmap.Config.RGB_565);bw=w;bh=h;}
@@ -397,7 +411,7 @@ public class EmulatorActivity extends Activity {
             framePaint.setColor(Color.argb(200,0,0,0)); framePaint.setStrokeWidth(dp(2));
             cv.drawRoundRect(x-dp(2),y-dp(2),x+dw+dp(2),y+dh+dp(2),dp(10),dp(10),framePaint);
             paint.setFilterBitmap(shader!=4&&smooth);
-            cv.drawBitmap(bmp,null,new RectF(x,y,x+dw,y+dh),paint);
+            dest.set(x,y,x+dw,y+dh); cv.drawBitmap(bmp,null,dest,paint);
             if(shader>=1&&shader<=3){
                 int ow=Math.round(dw),oh=Math.round(dh);
                 if(overlay==null||ovW!=ow||ovH!=oh||ovShader!=shader){
@@ -427,6 +441,7 @@ public class EmulatorActivity extends Activity {
         if(items!=null) for(int i=0;i<items.length;i++){ final int idx=i;
             Button b=new Button(this); b.setText(items[i]); b.setAllCaps(false);
             b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight((int)dp(54));
+            b.setTextSize(16); b.setSingleLine(false); b.setPadding((int)dp(14),(int)dp(10),(int)dp(14),(int)dp(10));
             b.setBackground(roundD(skinC[1],(int)dp(18),skinC[2]));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
             lp.setMargins(0,(int)dp(5),0,(int)dp(5)); b.setLayoutParams(lp);
@@ -487,9 +502,10 @@ public class EmulatorActivity extends Activity {
     void addScore(){
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
         EditText name=new EditText(this); name.setHint("Nombre / iniciales");
-        name.setTextColor(Color.WHITE); col.addView(name);
+        name.setTextColor(Color.WHITE); name.setMinHeight((int)dp(52)); name.setTextSize(16); col.addView(name);
         EditText score=new EditText(this); score.setHint("Puntaje");
-        score.setInputType(InputType.TYPE_CLASS_NUMBER); score.setTextColor(Color.WHITE); col.addView(score);
+        score.setInputType(InputType.TYPE_CLASS_NUMBER); score.setTextColor(Color.WHITE);
+        score.setMinHeight((int)dp(52)); score.setTextSize(16); col.addView(score);
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
@@ -545,10 +561,10 @@ public class EmulatorActivity extends Activity {
         editMode=true; toast("Arrastra botones · pellizca para tamaño · ☰ para terminar");
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
         TextView t=new TextView(this); t.setText("Tamaño general"); col.addView(t);
-        SeekBar size=new SeekBar(this); size.setMax(100);
+        SeekBar size=new SeekBar(this); size.setMax(100); size.setMinimumHeight((int)dp(48));
         size.setProgress((int)(prefs.getFloat("pad_size",1)*50)); col.addView(size);
         TextView t2=new TextView(this); t2.setText("Opacidad"); col.addView(t2);
-        SeekBar alpha=new SeekBar(this); alpha.setMax(100);
+        SeekBar alpha=new SeekBar(this); alpha.setMax(100); alpha.setMinimumHeight((int)dp(48));
         alpha.setProgress((int)(prefs.getFloat("pad_alpha",.92f)*100)); col.addView(alpha);
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
@@ -598,7 +614,7 @@ public class EmulatorActivity extends Activity {
         sheet("🧩 Cheats arcade","cheat.dat de MAME · ● activo · ○ apagado",names,w->{
                 if(w==list.size()){
                     EditText e=new EditText(this); e.setHint("Nombre:: CÓDIGO");
-                    e.setTextColor(Color.WHITE);
+                    e.setTextColor(Color.WHITE); e.setMinHeight((int)dp(52)); e.setTextSize(16);
                     Dialog dd=new Dialog(this); dd.requestWindowFeature(Window.FEATURE_NO_TITLE);
                     LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
                     box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
@@ -692,5 +708,6 @@ public class EmulatorActivity extends Activity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration c){
         super.onConfigurationChanged(c); buildPad();
+        root.post(this::layoutPad); root.requestApplyInsets();
     }
 }

@@ -22,6 +22,16 @@ Emulador arcade para Android de **zakponeck**
 - APK universal arm64-v8a / armeabi-v7a / x86_64 / x86, Android 7+,
   TV/tablet/foldable. Créditos en Ajustes: zakponeck.
 
+## v1.2.1
+
+- Pulido: biblioteca con reciclado de filas y caché de carátulas (scroll más
+  fluido), búsqueda con debounce sin re-escanear disco, conteo de estados
+  cacheado y refresco al volver de un juego sin perder el scroll.
+- Todos los controles táctiles ≥48dp (COIN/START, L/R, ☰ y rewind incluidos,
+  también al encogerlos en el editor), textos completos en botones y menús.
+- Insets de notch/barra de navegación en biblioteca y juego; rotación
+  recoloca los controles en la zona segura. Degradado de cabina cacheado.
+
 ## v1.2
 
 - **Multijugador WiFi 2 jugadores** (misma red, sin servidor): crear sala con
