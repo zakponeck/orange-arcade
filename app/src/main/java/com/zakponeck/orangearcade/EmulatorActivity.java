@@ -3,6 +3,8 @@ package com.zakponeck.orangearcade;
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
+import android.graphics.drawable.*;
+import android.text.InputType;
 import android.media.*;
 import android.os.*;
 import android.view.*;
@@ -18,6 +20,8 @@ public class EmulatorActivity extends Activity {
     final Map<String,PadView> pad=new LinkedHashMap<>();
     final Deque<byte[]> rewind=new ArrayDeque<>();
     int frameCount; AudioTrack audio; Thread gameThread;
+    NetPlay net; String netMode, netCode, netIp; int localPort=0, localMask=0, remoteMaskState=0;
+    volatile byte[] pendingState; TextView netStatus; int shader=0; int[] skinC;
     static final Object LOCK=new Object();
 
     // kind: 0=círculo, 1=pastilla, 2=d-pad (una sola cruz), 3=círculo pequeño
@@ -44,17 +48,59 @@ public class EmulatorActivity extends Activity {
     // v11: posiciones nuevas; se descartan las del diseño cuadrado anterior
     String key(){ return "v11_"+(snes?"snes_":"nes_")+(getResources().getConfiguration().orientation); }
     float dp(float v){ return v*getResources().getDisplayMetrics().density; }
+    /** Entrada local: va a mi puerto (P1 anfitrión / P2 invitado) y a la red. */
+    void input(int id,boolean pressed){
+        if(pressed)localMask|=(1<<id); else localMask&=~(1<<id);
+        Native.setButtonPort(localPort,id,pressed);
+    }
+    void applyRemoteMask(int mask){
+        int other=1-localPort;
+        for(int id=0;id<12;id++){
+            boolean now=(mask&(1<<id))!=0, was=(remoteMaskState&(1<<id))!=0;
+            if(now!=was)Native.setButtonPort(other,id,now);
+        }
+        remoteMaskState=mask;
+    }
 
     @Override protected void onCreate(Bundle b){
         super.onCreate(b); prefs=getSharedPreferences("orange",MODE_PRIVATE);
         rom=new File(getIntent().getStringExtra("rom")); snes=getIntent().getBooleanExtra("snes",false);
+        netMode=getIntent().getStringExtra("net_mode"); netCode=getIntent().getStringExtra("net_code");
+        netIp=getIntent().getStringExtra("net_ip");
+        localPort="guest".equals(netMode)?1:0;
+        shader=prefs.getInt("shader",0); skinC=Cabinet.skin(prefs.getInt("skin",0));
+        smooth=shader!=4;
         root=new FrameLayout(this); root.setBackgroundColor(Color.BLACK);
         view=new GameView(this); root.addView(view,new FrameLayout.LayoutParams(-1,-1));
+        netStatus=new TextView(this); netStatus.setTextColor(Color.WHITE); netStatus.setTextSize(13);
+        netStatus.setTypeface(Typeface.DEFAULT_BOLD); netStatus.setPadding((int)dp(14),(int)dp(6),(int)dp(14),(int)dp(6));
+        GradientDrawable pill=new GradientDrawable(); pill.setColor(Color.argb(170,10,10,14));
+        pill.setCornerRadius(dp(20)); pill.setStroke(2,skinC[2]); netStatus.setBackground(pill);
+        netStatus.setVisibility(netMode==null?View.GONE:View.VISIBLE);
+        FrameLayout.LayoutParams nlp=new FrameLayout.LayoutParams(-2,-2);
+        nlp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL; nlp.topMargin=(int)dp(10);
+        root.addView(netStatus,nlp);
         setContentView(root);
         buildPad();
         if(!loadCore()){ toast("No se pudo cargar el núcleo"); finish(); return; }
         startedAt=System.currentTimeMillis(); running=true;
-        startAudio(); startGame();
+        startAudio(); startGame(); startNet();
+    }
+    void startNet(){
+        if(netMode==null)return;
+        net=new NetPlay(new NetPlay.Host(){
+            public int localMask(){ return localMask; }
+            public void remoteMask(int mask){ applyRemoteMask(mask); }
+            public byte[] snapshot(){ synchronized(LOCK){ return Native.serialize(); } }
+            public void applySnapshot(byte[] state){ pendingState=state; }
+            public void status(String text){ runOnUiThread(()->{
+                netStatus.setText(text); netStatus.setVisibility(View.VISIBLE); }); }
+        },"host".equals(netMode),netCode,rom.getName());
+        if("host".equals(netMode))net.startHost(); else net.startGuest(netIp);
+        netStatus.setText(net.statusLine());
+        // refresca ping/estado en la píldora
+        new Thread(()->{ while(running&&net!=null){ try{Thread.sleep(2000);}catch(Exception ignored){}
+            if(net!=null&&net.peerSeen)runOnUiThread(()->netStatus.setText(net.statusLine())); } }).start();
     }
     boolean loadCore(){
         File sys=new File(getFilesDir(),"roms"); sys.mkdirs();
@@ -211,7 +257,7 @@ public class EmulatorActivity extends Activity {
         void setDirs(boolean up,boolean down,boolean left,boolean right){
             int[] ids={Native.UP,Native.DOWN,Native.LEFT,Native.RIGHT};
             boolean[] now={up,down,left,right};
-            for(int i=0;i<4;i++) if(dirs[i]!=now[i]){dirs[i]=now[i];Native.setButton(ids[i],now[i]);}
+            for(int i=0;i<4;i++) if(dirs[i]!=now[i]){dirs[i]=now[i];input(ids[i],now[i]);}
             invalidate();
         }
         @Override public boolean onTouchEvent(MotionEvent ev){
@@ -235,14 +281,14 @@ public class EmulatorActivity extends Activity {
                 else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){pressed=false;invalidate();}
                 return true; }
             if(act==MotionEvent.ACTION_DOWN){pressed=true;invalidate();
-                Native.setButton(def.id,true);vibrate();}
+                input(def.id,true);vibrate();}
             else if(act==MotionEvent.ACTION_MOVE){
                 boolean inside=ev.getX()>=-dp(18)&&ev.getX()<=getWidth()+dp(18)
                     &&ev.getY()>=-dp(18)&&ev.getY()<=getHeight()+dp(18);
-                if(pressed!=inside){pressed=inside;invalidate();Native.setButton(def.id,inside);}
+                if(pressed!=inside){pressed=inside;invalidate();input(def.id,inside);}
             }
             else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
-                pressed=false;invalidate();Native.setButton(def.id,false);}
+                pressed=false;invalidate();input(def.id,false);}
             return true;
         }
     }
@@ -257,6 +303,7 @@ public class EmulatorActivity extends Activity {
             long next=System.nanoTime();
             while(running){
                 synchronized(LOCK){
+                    if(pendingState!=null){ Native.unserialize(pendingState); pendingState=null; }
                     Native.runFrame();
                     if(speed>=2)Native.runFrame();
                     if(speed>=4){Native.runFrame();Native.runFrame();}
@@ -292,43 +339,187 @@ public class EmulatorActivity extends Activity {
         }).start();
     }
     class GameView extends View{
-        final ByteBuffer buf=ByteBuffer.allocateDirect(512*512*2).order(ByteOrder.nativeOrder());
-        Bitmap bmp; int bw,bh;
-        GameView(Context c){super(c);}
+        final ByteBuffer buf=ByteBuffer.allocateDirect(1024*768*2).order(ByteOrder.nativeOrder());
+        Bitmap bmp, overlay; int bw,bh, ovW,ovH,ovShader=-1;
+        final Paint paint=new Paint(), framePaint=new Paint(Paint.ANTI_ALIAS_FLAG),
+                    marquee=new Paint(Paint.ANTI_ALIAS_FLAG);
+        GameView(Context c){super(c);
+            framePaint.setStyle(Paint.Style.STROKE);
+            marquee.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));
+            marquee.setTextAlign(Paint.Align.CENTER);
+        }
+        Bitmap makeOverlay(int w,int h){
+            Bitmap o=Bitmap.createBitmap(Math.max(1,w),Math.max(1,h),Bitmap.Config.ARGB_8888);
+            Canvas c=new Canvas(o); Paint p=new Paint();
+            if(shader==1){ // CRT: scanlines + rejilla RGB + viñeta
+                p.setColor(Color.argb(90,0,0,0));
+                for(int y=0;y<h;y+=3)c.drawRect(0,y,w,y+1,p);
+                int[] rgb={Color.argb(26,255,0,0),Color.argb(26,0,255,0),Color.argb(26,0,0,255)};
+                for(int x=0;x<w;x+=3){ p.setColor(rgb[(x/3)%3]); c.drawRect(x,0,x+1,h,p); }
+                RadialGradient vg=new RadialGradient(w/2f,h/2f,Math.max(w,h)*.72f,
+                    Color.TRANSPARENT,Color.argb(150,0,0,0),Shader.TileMode.CLAMP);
+                p.setShader(vg); c.drawRect(0,0,w,h,p); p.setShader(null);
+            } else if(shader==2){ // LCD: rejilla de píxeles
+                p.setColor(Color.argb(70,0,0,0));
+                for(int y=0;y<h;y+=4)c.drawRect(0,y,w,y+1,p);
+                for(int x=0;x<w;x+=4)c.drawRect(x,0,x+1,h,p);
+            } else if(shader==3){ // scanlines suaves
+                p.setColor(Color.argb(45,0,0,0));
+                for(int y=0;y<h;y+=4)c.drawRect(0,y,w,y+1,p);
+            }
+            return o;
+        }
         @Override protected void onDraw(Canvas cv){
-            cv.drawColor(Color.BLACK);
+            // fondo de cabina con el skin elegido
+            LinearGradient bg=new LinearGradient(0,0,getWidth(),getHeight(),
+                skinC[1],skinC[0],Shader.TileMode.CLAMP);
+            paint.setShader(bg); cv.drawRect(0,0,getWidth(),getHeight(),paint); paint.setShader(null);
             int wh; synchronized(LOCK){ buf.rewind(); wh=Native.copyFrame(buf); }
             int w=wh&0xffff,h=(wh>>16)&0xffff; if(w==0||h==0)return;
             if(bmp==null||bw!=w||bh!=h){bmp=Bitmap.createBitmap(w,h,Bitmap.Config.RGB_565);bw=w;bh=h;}
             buf.rewind(); buf.limit(w*h*2); bmp.copyPixelsFromBuffer(buf);
-            float scale=Math.min((float)getWidth()/w,(float)getHeight()/h);
+            float margin=dp(10);
+            float scale=Math.min((getWidth()-margin*2)/w,(getHeight()-margin*2)/h);
             float dw=w*scale,dh=h*scale,x=(getWidth()-dw)/2,y=(getHeight()-dh)/2;
-            Paint p=new Paint(); p.setFilterBitmap(smooth);
-            cv.drawBitmap(bmp,null,new RectF(x,y,x+dw,y+dh),p);
+            // marquesina de cabina si hay aire arriba
+            if(y>dp(46)){
+                marquee.setColor(skinC[2]); marquee.setTextSize(dp(20));
+                marquee.setShadowLayer(dp(10),0,0,skinC[2]);
+                cv.drawText("🍊 ORANGE ARCADE · "+MainActivity.base(rom).toUpperCase(Locale.ROOT),
+                    getWidth()/2f,y-dp(16),marquee);
+                marquee.clearShadowLayer();
+            }
+            // marco neón de la pantalla
+            framePaint.setColor(skinC[6]); framePaint.setStrokeWidth(dp(3));
+            framePaint.setShadowLayer(dp(14),0,0,skinC[6]);
+            cv.drawRoundRect(x-dp(5),y-dp(5),x+dw+dp(5),y+dh+dp(5),dp(14),dp(14),framePaint);
+            framePaint.clearShadowLayer();
+            framePaint.setColor(Color.argb(200,0,0,0)); framePaint.setStrokeWidth(dp(2));
+            cv.drawRoundRect(x-dp(2),y-dp(2),x+dw+dp(2),y+dh+dp(2),dp(10),dp(10),framePaint);
+            paint.setFilterBitmap(shader!=4&&smooth);
+            cv.drawBitmap(bmp,null,new RectF(x,y,x+dw,y+dh),paint);
+            if(shader>=1&&shader<=3){
+                int ow=Math.round(dw),oh=Math.round(dh);
+                if(overlay==null||ovW!=ow||ovH!=oh||ovShader!=shader){
+                    overlay=makeOverlay(ow,oh); ovW=ow; ovH=oh; ovShader=shader; }
+                cv.drawBitmap(overlay,x,y,null);
+            }
         }
     }
+    GradientDrawable roundD(int color,int radius,int stroke){
+        GradientDrawable g=new GradientDrawable(); g.setColor(color); g.setCornerRadius(radius);
+        if(stroke!=0)g.setStroke(3,stroke); return g;
+    }
+    GradientDrawable gradD(int a,int b,int radius){
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{a,b});
+        g.setCornerRadius(radius); return g;
+    }
+    void sheet(String title,String msg,String[] items,java.util.function.IntConsumer pick){
+        Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView sv=new ScrollView(this);
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+        col.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
+        TextView t=new TextView(this); t.setText(title); t.setTextColor(Color.WHITE);
+        t.setTextSize(23); t.setTypeface(Typeface.DEFAULT_BOLD); col.addView(t);
+        if(msg!=null){ TextView m=new TextView(this); m.setText(msg); m.setTextColor(skinC[4]);
+            m.setTextSize(15); m.setPadding(0,(int)dp(10),0,(int)dp(10)); col.addView(m); }
+        if(items!=null) for(int i=0;i<items.length;i++){ final int idx=i;
+            Button b=new Button(this); b.setText(items[i]); b.setAllCaps(false);
+            b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight((int)dp(54));
+            b.setBackground(roundD(skinC[1],(int)dp(18),skinC[2]));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+            lp.setMargins(0,(int)dp(5),0,(int)dp(5)); b.setLayoutParams(lp);
+            b.setOnClickListener(v->{d.dismiss(); if(pick!=null)pick.accept(idx);});
+            col.addView(b); }
+        Button close=new Button(this); close.setText("Cerrar · seguir jugando"); close.setAllCaps(false);
+        close.setTextColor(Color.WHITE); close.setTypeface(Typeface.DEFAULT_BOLD);
+        close.setMinHeight((int)dp(54)); close.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
+        close.setOnClickListener(v->d.dismiss()); col.addView(close);
+        sv.addView(col); d.setContentView(sv);
+        if(d.getWindow()!=null){ d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            d.getWindow().setLayout(-1,-2); }
+        d.show();
+    }
     void menu(){
-        String[] items={"💾 Guardar estado","📂 Cargar estado","↶ Rewind (30 s)","🎮 Editar controles",
+        List<String> items=new ArrayList<>(Arrays.asList(
+            "💾 Guardar estado","📂 Cargar estado","↶ Rewind (30 s)","🎮 Editar controles",
             "🧩 Cheats","⏩ Velocidad: "+speed+"x",muted?"🔊 Activar sonido":"🔇 Silenciar",
-            smooth?"Filtro: suave":"Filtro: píxel","📷 Captura","🔄 Reiniciar","Salir"};
-        new AlertDialog.Builder(this).setTitle(MainActivity.base(rom)+" · ARCADE")
-            .setItems(items,(d,w)->{
-                if(w==0)slots(true); else if(w==1)slots(false); else if(w==2)doRewind();
-                else if(w==3)editControls(); else if(w==4)cheats();
-                else if(w==5){speed=speed>=4?.5:speed*2;toast("Velocidad "+speed+"x");}
-                else if(w==6)muted=!muted; else if(w==7)smooth=!smooth;
-                else if(w==8)screenshot();
-                else if(w==9)synchronized(LOCK){Native.reset();}
-                else finish();
-            }).show();
+            "📺 Shader: "+Cabinet.SHADER_NAMES[shader],"🎨 Skin: "+Cabinet.SKIN_NAMES[prefs.getInt("skin",0)],
+            "🏅 Registrar puntaje","📷 Captura","🔄 Reiniciar"));
+        if(net!=null)items.add("👥 Resincronizar multijugador");
+        items.add("Salir");
+        String title=MainActivity.base(rom)+" · ARCADE"
+            +(net==null?"":"\n"+net.statusLine());
+        sheet(title,null,items.toArray(new String[0]),w->{
+            String it=items.get(w);
+            if(it.startsWith("💾"))slots(true);
+            else if(it.startsWith("📂"))slots(false);
+            else if(it.startsWith("↶"))doRewind();
+            else if(it.startsWith("🎮"))editControls();
+            else if(it.startsWith("🧩"))cheats();
+            else if(it.startsWith("⏩")){speed=speed>=4?.5:speed*2;toast("Velocidad "+speed+"x");}
+            else if(it.startsWith("🔊")||it.startsWith("🔇"))muted=!muted;
+            else if(it.startsWith("📺"))shaderPicker();
+            else if(it.startsWith("🎨"))skinPicker();
+            else if(it.startsWith("🏅"))addScore();
+            else if(it.startsWith("📷"))screenshot();
+            else if(it.startsWith("🔄"))synchronized(LOCK){Native.reset();}
+            else if(it.startsWith("👥")){ if(net!=null)net.requestResync(); toast("Resincronizando…"); }
+            else finish();
+        });
+    }
+    void shaderPicker(){
+        String[] items=new String[Cabinet.SHADER_NAMES.length];
+        for(int i=0;i<items.length;i++)items[i]=(shader==i?"● ":"○ ")+Cabinet.SHADER_NAMES[i];
+        sheet("📺 Shader de pantalla",null,items,w->{
+            shader=w; smooth=w!=4; prefs.edit().putInt("shader",w).apply();
+            view.overlay=null; toast(Cabinet.SHADER_NAMES[w]); });
+    }
+    void skinPicker(){
+        String[] items=new String[Cabinet.SKIN_NAMES.length];
+        for(int i=0;i<items.length;i++)
+            items[i]=(prefs.getInt("skin",0)==i?"● ":"○ ")+Cabinet.SKIN_NAMES[i];
+        sheet("🎨 Skin de cabina",null,items,w->{
+            prefs.edit().putInt("skin",w).apply(); skinC=Cabinet.skin(w); buildPad();
+            toast(Cabinet.SKIN_NAMES[w]); });
+    }
+    void addScore(){
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        EditText name=new EditText(this); name.setHint("Nombre / iniciales");
+        name.setTextColor(Color.WHITE); col.addView(name);
+        EditText score=new EditText(this); score.setHint("Puntaje");
+        score.setInputType(InputType.TYPE_CLASS_NUMBER); score.setTextColor(Color.WHITE); col.addView(score);
+        Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+        box.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
+        TextView t=new TextView(this); t.setText("🏅 Puntaje · "+MainActivity.base(rom));
+        t.setTextColor(Color.WHITE); t.setTextSize(21); t.setTypeface(Typeface.DEFAULT_BOLD); box.addView(t);
+        box.addView(col);
+        Button b=new Button(this); b.setText("Guardar"); b.setAllCaps(false);
+        b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight((int)dp(54));
+        b.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
+        b.setOnClickListener(v->{
+            String n=name.getText().toString().trim(), sc=score.getText().toString().trim();
+            if(n.isEmpty()||sc.isEmpty()){toast("Nombre y puntaje");return;}
+            String game=MainActivity.base(rom);
+            String raw=prefs.getString("scores_"+game,"");
+            String line=n.replace("|"," ")+"|"+sc+"|"
+                +new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date());
+            prefs.edit().putString("scores_"+game,raw.isEmpty()?line:raw+"\n"+line).apply();
+            d.dismiss(); toast("Puntaje guardado 🏅");
+        }); box.addView(b);
+        d.setContentView(box);
+        if(d.getWindow()!=null)d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        d.show();
     }
     File stateDir(){File f=new File(getFilesDir(),"states/"+MainActivity.base(rom));f.mkdirs();return f;}
     void slots(boolean save){
         String[] names=new String[10];
         for(int i=0;i<10;i++){File f=new File(stateDir(),(i+1)+".state");
             names[i]="Slot "+(i+1)+(f.isFile()?" · "+new Date(f.lastModified()):" · vacío");}
-        new AlertDialog.Builder(this).setTitle(save?"Guardar estado":"Cargar estado")
-            .setItems(names,(d,w)->{
+        sheet(save?"💾 Guardar estado":"📂 Cargar estado",null,names,w->{
                 File f=new File(stateDir(),(w+1)+".state");
                 try{
                     if(save){ byte[] s; synchronized(LOCK){s=Native.serialize();}
@@ -338,7 +529,7 @@ public class EmulatorActivity extends Activity {
                         toast("Cargado slot "+(w+1)); }
                     else toast("Slot vacío");
                 }catch(Exception e){toast("Error: "+e.getMessage());}
-            }).show();
+            });
     }
     void saveThumb(int slot){
         try{ if(view.bmp!=null) try(OutputStream o=new FileOutputStream(
@@ -359,17 +550,33 @@ public class EmulatorActivity extends Activity {
         TextView t2=new TextView(this); t2.setText("Opacidad"); col.addView(t2);
         SeekBar alpha=new SeekBar(this); alpha.setMax(100);
         alpha.setProgress((int)(prefs.getFloat("pad_alpha",.92f)*100)); col.addView(alpha);
-        new AlertDialog.Builder(this).setTitle("Editar controles").setView(col)
-            .setPositiveButton("Listo",(d,w)->{editMode=false;
-                prefs.edit().putFloat("pad_size",Math.max(.5f,size.getProgress()/50f))
-                    .putFloat("pad_alpha",Math.max(.2f,alpha.getProgress()/100f)).apply();
-                buildPad();})
-            .setNeutralButton("Restablecer",(d,w)->{editMode=false;
-                SharedPreferences.Editor e=prefs.edit();
-                for(String k:new ArrayList<>(prefs.getAll().keySet()))
-                    if(k.startsWith(key()+"_"))e.remove(k);
-                e.apply(); buildPad();})
-            .setOnCancelListener(d->editMode=false).show();
+        Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+        box.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
+        TextView ttl=new TextView(this); ttl.setText("🎮 Editar controles");
+        ttl.setTextColor(Color.WHITE); ttl.setTextSize(21); ttl.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(ttl); box.addView(col);
+        Button ok=new Button(this); ok.setText("Listo"); ok.setAllCaps(false);
+        ok.setTextColor(Color.WHITE); ok.setTypeface(Typeface.DEFAULT_BOLD); ok.setMinHeight((int)dp(54));
+        ok.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
+        ok.setOnClickListener(v->{editMode=false;
+            prefs.edit().putFloat("pad_size",Math.max(.5f,size.getProgress()/50f))
+                .putFloat("pad_alpha",Math.max(.2f,alpha.getProgress()/100f)).apply();
+            buildPad(); d.dismiss();});
+        box.addView(ok);
+        Button reset=new Button(this); reset.setText("Restablecer posiciones"); reset.setAllCaps(false);
+        reset.setTextColor(Color.WHITE); reset.setTypeface(Typeface.DEFAULT_BOLD); reset.setMinHeight((int)dp(50));
+        reset.setBackground(roundD(skinC[1],(int)dp(24),skinC[2]));
+        reset.setOnClickListener(v->{editMode=false;
+            SharedPreferences.Editor e=prefs.edit();
+            for(String k:new ArrayList<>(prefs.getAll().keySet()))
+                if(k.startsWith(key()+"_"))e.remove(k);
+            e.apply(); buildPad(); d.dismiss();});
+        box.addView(reset);
+        d.setContentView(box); d.setOnCancelListener(x->editMode=false);
+        if(d.getWindow()!=null)d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        d.show();
     }
     List<String> cheatList(){
         String s=prefs.getString("cheats_"+rom.getName(),"");
@@ -388,22 +595,33 @@ public class EmulatorActivity extends Activity {
         String[] names=new String[list.size()+1];
         for(int i=0;i<list.size();i++)names[i]=(list.get(i).startsWith("!")?"○ ":"● ")+list.get(i).replaceFirst("^!","");
         names[list.size()]="＋ Agregar cheat";
-        new AlertDialog.Builder(this).setTitle("Cheats arcade (cheat.dat de MAME)")
-            .setItems(names,(d,w)->{
+        sheet("🧩 Cheats arcade","cheat.dat de MAME · ● activo · ○ apagado",names,w->{
                 if(w==list.size()){
                     EditText e=new EditText(this); e.setHint("Nombre:: CÓDIGO");
-                    new AlertDialog.Builder(this).setTitle("Nuevo cheat").setView(e)
-                        .setPositiveButton("Agregar",(dd,ww)->{
-                            String v=e.getText().toString().trim();
-                            if(!v.contains("::"))v="Cheat:: "+v;
-                            list.add(v); saveCheats(list); cheats(); })
-                        .setNegativeButton("Cancelar",null).show();
+                    e.setTextColor(Color.WHITE);
+                    Dialog dd=new Dialog(this); dd.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                    LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+                    box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+                    box.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
+                    TextView ttl=new TextView(this); ttl.setText("🧩 Nuevo cheat");
+                    ttl.setTextColor(Color.WHITE); ttl.setTextSize(21);
+                    ttl.setTypeface(Typeface.DEFAULT_BOLD); box.addView(ttl); box.addView(e);
+                    Button add=new Button(this); add.setText("Agregar"); add.setAllCaps(false);
+                    add.setTextColor(Color.WHITE); add.setTypeface(Typeface.DEFAULT_BOLD);
+                    add.setMinHeight((int)dp(54)); add.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
+                    add.setOnClickListener(v->{
+                        String v2=e.getText().toString().trim();
+                        if(!v2.contains("::"))v2="Cheat:: "+v2;
+                        list.add(v2); saveCheats(list); dd.dismiss(); cheats(); });
+                    box.addView(add); dd.setContentView(box);
+                    if(dd.getWindow()!=null)dd.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                    dd.show();
                 } else {
                     String c=list.get(w);
                     list.set(w,c.startsWith("!")?c.substring(1):"!"+c);
                     saveCheats(list); cheats();
                 }
-            }).show();
+            });
     }
     void saveCheats(List<String> list){
         prefs.edit().putString("cheats_"+rom.getName(),String.join("\n",list)).apply();
@@ -436,12 +654,12 @@ public class EmulatorActivity extends Activity {
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     @Override public boolean onKeyDown(int code,KeyEvent ev){
         Integer id=keyMap(code);
-        if(id!=null){Native.setButton(id,true);return true;}
+        if(id!=null){input(id,true);return true;}
         return super.onKeyDown(code,ev);
     }
     @Override public boolean onKeyUp(int code,KeyEvent ev){
         Integer id=keyMap(code);
-        if(id!=null){Native.setButton(id,false);return true;}
+        if(id!=null){input(id,false);return true;}
         return super.onKeyUp(code,ev);
     }
     Integer keyMap(int c){
@@ -467,7 +685,7 @@ public class EmulatorActivity extends Activity {
         prefs.edit().putLong("time_"+rom.getName(),t).apply(); startedAt=System.currentTimeMillis();
     }
     @Override protected void onDestroy(){
-        running=false; saveRam();
+        running=false; if(net!=null)net.stop(); saveRam();
         synchronized(LOCK){Native.unload();}
         if(audio!=null){audio.stop();audio.release();}
         super.onDestroy();

@@ -19,7 +19,8 @@ import java.util.*;
 import java.util.zip.*;
 
 public class MainActivity extends Activity {
-    static final int REQ_IMPORT=1, REQ_SCAN=2, REQ_COVER=3, REQ_EXPORT=4, REQ_IMPORT_ZIP=5;
+    static final int REQ_IMPORT=1, REQ_SCAN=2, REQ_COVER=3, REQ_EXPORT=4, REQ_IMPORT_ZIP=5, REQ_IMPORT_HI=6;
+    String exportText; File hiTarget;
     static final String[] EXT={".zip"}; // sets arcade: el ZIP va intacto, su nombre es el set
     List<File> games=new ArrayList<>(), shown=new ArrayList<>();
     String filter="Todos"; File coverTarget;
@@ -31,8 +32,9 @@ public class MainActivity extends Activity {
     static String system(File f){ return "ARCADE"; }
 
 
-    static final int BG=Color.rgb(26,16,10), CARD=Color.rgb(46,28,16), ORANGE=Color.rgb(255,122,26),
-        ORANGE2=Color.rgb(255,170,60), CREAM=Color.rgb(255,240,224), MUTED=Color.rgb(255,196,150);
+    static int BG, CARD, ORANGE, ORANGE2, CREAM, MUTED;
+    void applySkin(){ int[] c=Cabinet.skin(prefs.getInt("skin",0));
+        BG=c[0]; CARD=c[1]; ORANGE=c[2]; ORANGE2=c[3]; CREAM=c[4]; MUTED=c[5]; }
     GradientDrawable round(int color,int radius,int stroke){
         GradientDrawable g=new GradientDrawable(); g.setColor(color); g.setCornerRadius(radius);
         if(stroke!=0)g.setStroke(3,stroke); return g;
@@ -43,9 +45,9 @@ public class MainActivity extends Activity {
     }
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
     @Override protected void onCreate(Bundle b){
-        super.onCreate(b); prefs=getSharedPreferences("orange",MODE_PRIVATE);
+        super.onCreate(b); prefs=getSharedPreferences("orange",MODE_PRIVATE); applySkin();
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(grad(Color.rgb(38,20,8),BG,0)); root.setPadding(dp(16),dp(20),dp(16),dp(12));
+        root.setBackground(grad(CARD,BG,0)); root.setPadding(dp(16),dp(20),dp(16),dp(12));
         TextView title=new TextView(this); title.setText("🍊 ORANGE ARCADE");
         title.setTextColor(Color.WHITE); title.setTextSize(28); title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
@@ -59,6 +61,12 @@ public class MainActivity extends Activity {
         row.addView(btn("☁ Sync",v->syncDialog()));
         row.addView(btn("⚙ Ajustes",v->settings()));
         root.addView(row);
+        LinearLayout row2=new LinearLayout(this); row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.addView(btn("👥 Multi WiFi",v->multiMenu(null)));
+        row2.addView(btn("🏆 Torneos",v->tournaments(null)));
+        row2.addView(btn("🏅 Hiscores",v->hiscores(null)));
+        row2.addView(btn("🎨 Cabina",v->cabinetMenu()));
+        root.addView(row2);
         LinearLayout chips=new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL);
         for(String f:new String[]{"Todos","★ Favoritos"})
             chips.addView(btn(f,v->{filter=f; refresh();}));
@@ -80,7 +88,7 @@ public class MainActivity extends Activity {
     Button btn(String t,View.OnClickListener l){
         Button b=new Button(this); b.setText(t); b.setAllCaps(false); b.setMinHeight(dp(52));
         b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackground(grad(ORANGE,Color.rgb(230,81,0),dp(26))); b.setOnClickListener(l);
+        b.setBackground(grad(ORANGE,ORANGE2,dp(26))); b.setOnClickListener(l);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1); lp.setMargins(4,10,4,10);
         b.setLayoutParams(lp); return b;
     }
@@ -108,7 +116,7 @@ public class MainActivity extends Activity {
                 File f=shown.get(i);
                 LinearLayout row=new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(12,12,12,12);
-                row.setBackground(round(CARD,dp(20),Color.rgb(120,64,24)));
+                row.setBackground(round(CARD,dp(20),ORANGE));
                 ImageView img=new ImageView(MainActivity.this);
                 img.setImageBitmap(cover(f)); img.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 row.addView(img,new LinearLayout.LayoutParams(150,190));
@@ -126,7 +134,7 @@ public class MainActivity extends Activity {
                 meta.setTextColor(MUTED); meta.setTextSize(14); col.addView(meta);
                 Button play=new Button(MainActivity.this); play.setText("▶ Jugar"); play.setAllCaps(false);
                 play.setTextColor(Color.WHITE); play.setTypeface(Typeface.DEFAULT_BOLD);
-                play.setBackground(grad(ORANGE,Color.rgb(230,81,0),dp(22))); play.setMinHeight(dp(48));
+                play.setBackground(grad(ORANGE,ORANGE2,dp(22))); play.setMinHeight(dp(48));
                 play.setOnClickListener(x->play(f)); col.addView(play);
                 row.addView(col,new LinearLayout.LayoutParams(0,-2,1));
                 return row;
@@ -144,7 +152,7 @@ public class MainActivity extends Activity {
         if(c.isFile()){ Bitmap b=BitmapFactory.decodeFile(c.getAbsolutePath()); if(b!=null)return b; }
         Bitmap b=Bitmap.createBitmap(300,380,Bitmap.Config.ARGB_8888);
         Canvas cv=new Canvas(b);
-        cv.drawColor(Color.rgb(230,101,10));
+        cv.drawColor(ORANGE);
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(Color.WHITE);
         p.setTextSize(64); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextAlign(Paint.Align.CENTER);
         cv.drawText(system(f),150,110,p); p.setTextSize(42);
@@ -152,17 +160,26 @@ public class MainActivity extends Activity {
         cv.drawText(t,150,220,p); cv.drawText("🍊",150,320,p);
         return b;
     }
-    void play(File f){
+    void play(File f){ playNet(f,null,null,null); }
+    void playNet(File f,String mode,String code,String ip){
         Intent i=new Intent(this,EmulatorActivity.class);
         i.putExtra("rom",f.getAbsolutePath()); i.putExtra("snes",true); // 6 botones arcade
+        if(mode!=null){ i.putExtra("net_mode",mode); i.putExtra("net_code",code);
+            if(ip!=null)i.putExtra("net_ip",ip); }
         startActivity(i);
+    }
+    File findGame(String name){
+        for(File f:games) if(f.getName().equalsIgnoreCase(name)) return f;
+        collect(romsDir());
+        for(File f:games) if(f.getName().equalsIgnoreCase(name)) return f;
+        return null;
     }
 
     void sheet(String title,String msg,String[] items,java.util.function.IntConsumer pick){
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView sv=new ScrollView(this);
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(22),dp(22),dp(22),dp(22)); col.setBackground(grad(Color.rgb(58,30,12),BG,dp(28)));
+        col.setPadding(dp(22),dp(22),dp(22),dp(22)); col.setBackground(grad(CARD,BG,dp(28)));
         TextView t=new TextView(this); t.setText(title); t.setTextColor(Color.WHITE);
         t.setTextSize(24); t.setTypeface(Typeface.DEFAULT_BOLD); col.addView(t);
         if(msg!=null){ TextView m=new TextView(this); m.setText(msg); m.setTextColor(CREAM);
@@ -176,7 +193,7 @@ public class MainActivity extends Activity {
             col.addView(b); }
         Button close=new Button(this); close.setText("Cerrar"); close.setAllCaps(false);
         close.setTextColor(Color.WHITE); close.setTypeface(Typeface.DEFAULT_BOLD); close.setMinHeight(dp(54));
-        close.setBackground(grad(ORANGE,Color.rgb(230,81,0),dp(26)));
+        close.setBackground(grad(ORANGE,ORANGE2,dp(26)));
         close.setOnClickListener(v->d.dismiss()); col.addView(close);
         sv.addView(col); d.setContentView(sv);
         if(d.getWindow()!=null){ d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -185,18 +202,25 @@ public class MainActivity extends Activity {
     }
     void gameMenu(File f){
         boolean fav=prefs.getBoolean("fav_"+f.getName(),false);
-        sheet(base(f),null,new String[]{"▶ Jugar",fav?"Quitar favorito":"★ Favorito","🖼 Poner carátula",
-                "Exportar .sav","Borrar juego (conserva estados)","Créditos y licencias"},w->{
+        sheet(base(f),null,new String[]{"▶ Jugar","👥 Multijugador WiFi (2P)",
+                fav?"Quitar favorito":"★ Favorito","🖼 Poner carátula",
+                "🌐 Buscar carátula online (solo al tocar)","🏅 Hiscores de este juego",
+                "🏆 Torneo con este juego","Exportar .sav",
+                "Borrar juego (conserva estados)","Créditos y licencias"},w->{
                 if(w==0)play(f);
-                else if(w==1){prefs.edit().putBoolean("fav_"+f.getName(),!fav).apply();refresh();}
-                else if(w==2){coverTarget=f;pick(REQ_COVER,false);}
-                else if(w==3)exportSav(f);
-                else if(w==4)confirmDelete(f);
+                else if(w==1)multiMenu(f);
+                else if(w==2){prefs.edit().putBoolean("fav_"+f.getName(),!fav).apply();refresh();}
+                else if(w==3){coverTarget=f;pick(REQ_COVER,false);}
+                else if(w==4)coverOnline(f);
+                else if(w==5)hiscores(f);
+                else if(w==6)tournaments(f);
+                else if(w==7)exportSav(f);
+                else if(w==8)confirmDelete(f);
                 else credits();
             });
     }
     void settings(){
-        sheet("⚙ Ajustes","Orange Arcade v1.1\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
+        sheet("⚙ Ajustes","Orange Arcade v1.2\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
             "Núcleo: MAME 2003-Plus (libretro), licencia MAME no comercial: esta app es gratis y no se vende.\n"+
             "Puente libretro propio. Licencia completa dentro del APK (assets).\n\n"+
             "APK universal: arm64-v8a, armeabi-v7a, x86_64 y x86. Android 7+.\n"+
@@ -204,7 +228,16 @@ public class MainActivity extends Activity {
             "BIOS y sets padre (neogeo.zip, etc.) se importan igual y quedan junto a los juegos.\n"+
             "Cheats: importa tu cheat.dat de MAME con ＋ ROMs y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
-            "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.",null,null);
+            "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
+            "v1.2: multijugador WiFi 2P (código de sala o IP, misma red y mismo ZIP), "+
+            "carátulas online solo al pedirlas, hiscores locales con exportar, torneos locales, "+
+            "skins de cabina y shaders CRT/LCD/scanlines.",
+            new String[]{"🎨 Skin de cabina","📺 Shader de pantalla","👥 Multijugador WiFi",
+                "🌐 Descargar carátulas faltantes (solo ahora)","🏅 Hiscores","🏆 Torneos"},w->{
+                if(w==0)skinPicker(); else if(w==1)shaderPicker();
+                else if(w==2)multiMenu(null); else if(w==3)coverBulk();
+                else if(w==4)hiscores(null); else tournaments(null);
+            });
     }
     void credits(){
         sheet("Créditos","Orange Arcade de zakponeck\nvargvikernes05@gmail.com\n\n"+
@@ -237,19 +270,18 @@ public class MainActivity extends Activity {
             });
     }
     void webdavConfig(){
-        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setBackground(grad(Color.rgb(58,30,12),BG,dp(24))); col.setPadding(dp(20),dp(20),dp(20),dp(20));
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setBackground(grad(CARD,BG,dp(24))); col.setPadding(dp(20),dp(20),dp(20),dp(20));
         EditText url=new EditText(this); url.setHint("https://servidor/remote.php/dav/files/usuario/orange.zip");
         url.setText(prefs.getString("dav_url","")); col.addView(url);
         EditText user=new EditText(this); user.setHint("Usuario");
         user.setText(prefs.getString("dav_user","")); col.addView(user);
         EditText pass=new EditText(this); pass.setHint("Contraseña (solo en tu teléfono)");
         pass.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD); col.addView(pass);
-        new AlertDialog.Builder(this).setTitle("WebDAV").setView(col)
-            .setPositiveButton("Guardar",(d,w)->prefs.edit()
+        dialogView("☁ WebDAV","Respaldo en tu servidor. La contraseña queda solo en tu teléfono.",
+            col,"Guardar",()->prefs.edit()
                 .putString("dav_url",url.getText().toString().trim())
                 .putString("dav_user",user.getText().toString().trim())
-                .putString("dav_pass",pass.getText().toString()).apply())
-            .setNegativeButton("Cancelar",null).show();
+                .putString("dav_pass",pass.getText().toString()).apply());
     }
     void webdav(boolean upload){
         String url=prefs.getString("dav_url",""), user=prefs.getString("dav_user",""),
@@ -280,6 +312,8 @@ public class MainActivity extends Activity {
         try(ZipOutputStream z=new ZipOutputStream(out)){
             for(String dir:new String[]{"saves","states","covers"})
                 zipDir(z,new File(getFilesDir(),dir),dir);
+            z.putNextEntry(new ZipEntry("orange-data.txt"));
+            z.write(orangeData().getBytes(StandardCharsets.UTF_8)); z.closeEntry();
         }
     }
     void zipDir(ZipOutputStream z,File f,String path) throws IOException {
@@ -294,6 +328,10 @@ public class MainActivity extends Activity {
         try(ZipInputStream z=new ZipInputStream(in)){
             ZipEntry e; byte[] buf=new byte[8192];
             while((e=z.getNextEntry())!=null){
+                if(e.getName().equals("orange-data.txt")){
+                    ByteArrayOutputStream bos=new ByteArrayOutputStream(); copy(z,bos);
+                    restoreOrangeData(new String(bos.toByteArray(),StandardCharsets.UTF_8)); continue;
+                }
                 String name=new File(e.getName()).getName();
                 String dir=e.getName().startsWith("states/")?"states":
                            e.getName().startsWith("covers/")?"covers":"saves";
@@ -323,7 +361,9 @@ public class MainActivity extends Activity {
             if(req==REQ_SCAN){ scanTree(data.getData()); refresh(); return; }
             if(req==REQ_EXPORT){
                 try(OutputStream o=getContentResolver().openOutputStream(data.getData())){
-                    if(coverTarget!=null&&coverTarget.getName().endsWith(".sav")){
+                    if(exportText!=null){ o.write(exportText.getBytes(StandardCharsets.UTF_8));
+                        exportText=null;
+                    } else if(coverTarget!=null&&(coverTarget.getName().endsWith(".sav")||coverTarget.getName().endsWith(".hi")||coverTarget.getName().endsWith(".nv"))){
                         try(InputStream in=new FileInputStream(coverTarget)){copy(in,o);}
                         coverTarget=null;
                     } else writeBackup(o);
@@ -337,7 +377,8 @@ public class MainActivity extends Activity {
             else if(data.getData()!=null) uris.add(data.getData());
             int n=0;
             for(Uri u:uris){
-                if(req==REQ_COVER){ importCover(u); n++; }
+                if(req==REQ_IMPORT_HI){ importHi(u); n++; }
+                else if(req==REQ_COVER){ importCover(u); n++; }
                 else if(req==REQ_IMPORT_ZIP){
                     try(InputStream in=getContentResolver().openInputStream(u)){readBackup(in);} n++;
                 } else n+=importUri(u);
@@ -421,5 +462,508 @@ public class MainActivity extends Activity {
         }catch(Exception ignored){}
         return n;
     }
+
+    // ---------- 🎨 Cabina: skins y shaders ----------
+    void cabinetMenu(){
+        sheet("🎨 Cabina","Skin actual: "+Cabinet.SKIN_NAMES[prefs.getInt("skin",0)]
+            +"\nShader actual: "+Cabinet.SHADER_NAMES[prefs.getInt("shader",0)],
+            new String[]{"🎨 Cambiar skin de cabina","📺 Cambiar shader de pantalla"},w->{
+            if(w==0)skinPicker(); else shaderPicker(); });
+    }
+    void skinPicker(){
+        String[] items=new String[Cabinet.SKIN_NAMES.length];
+        for(int i=0;i<items.length;i++)
+            items[i]=(prefs.getInt("skin",0)==i?"● ":"○ ")+Cabinet.SKIN_NAMES[i];
+        sheet("🎨 Skin de cabina","Se aplica a la biblioteca, menús y al marco del juego.",
+            items,w->{ prefs.edit().putInt("skin",w).apply(); recreate(); });
+    }
+    void shaderPicker(){
+        String[] items=new String[Cabinet.SHADER_NAMES.length];
+        for(int i=0;i<items.length;i++)
+            items[i]=(prefs.getInt("shader",0)==i?"● ":"○ ")+Cabinet.SHADER_NAMES[i];
+        sheet("📺 Shader de pantalla","También puedes cambiarlo dentro del juego (☰).",
+            items,w->{ prefs.edit().putInt("shader",w).apply(); toast(Cabinet.SHADER_NAMES[w]); });
+    }
+
+    // ---------- 👥 Multijugador WiFi ----------
+    void multiMenu(File f){
+        sheet("👥 Multijugador WiFi"+(f==null?"":" · "+base(f)),
+            "2 jugadores en la misma WiFi, sin servidor. Ambos necesitan el mismo ZIP "
+            +"y la misma versión. Anfitrión = P1, invitado = P2 (su COIN/START son los del P2). "
+            +"Las entradas viajan por UDP y el anfitrión resincroniza el estado por TCP "
+            +"(al entrar, cada 20 s y al pedirlo); no es rollback: si se separan, verás un salto.",
+            new String[]{"🏠 Crear sala (soy P1)","🔑 Unirme con código de sala",
+                "🌐 Unirme por IP"},w->{
+                if(w==0){ if(f!=null)createRoom(f); else pickGame(g->createRoom(g)); }
+                else if(w==1)joinByCode(f);
+                else if(f!=null)joinByIp(f); else pickGame(g->joinByIp(g));
+            });
+    }
+    void pickGame(java.util.function.Consumer<File> cb){
+        if(games.isEmpty()){ toast("Importa primero tus ZIP con ＋ ROMs"); return; }
+        String[] names=new String[games.size()];
+        for(int i=0;i<games.size();i++)names[i]=base(games.get(i));
+        sheet("Elige el juego",null,names,w->cb.accept(games.get(w)));
+    }
+    void createRoom(File f){
+        String code=String.format(Locale.ROOT,"%06d",new Random().nextInt(1000000));
+        sheet("🏠 Sala creada · "+base(f),
+            "Código de sala: "+code+"\nTu IP: "+NetPlay.localIp()+"\n\n"
+            +"En el otro teléfono: 👥 Multi WiFi → Unirme con código (misma WiFi) "
+            +"y que abra el mismo juego. Tú entras ya como P1 y esperas dentro del juego.",
+            new String[]{"▶ Entrar como P1"},w->playNet(f,"host",code,null));
+    }
+    void joinByCode(File f){
+        EditText e=input("Código de 6 dígitos");
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        dialog("🔑 Unirme con código","Misma WiFi que el anfitrión. Busco la sala unos segundos…",e,
+            "Buscar sala",()->{
+                String code=e.getText().toString().trim();
+                if(code.isEmpty()){toast("Escribe el código");return;}
+                toast("Buscando sala "+code+"…");
+                acquireMulticast();
+                new Thread(()->{
+                    String[] found=NetPlay.discover(code,9000);
+                    runOnUiThread(()->{
+                        if(found==null){ toast("No encontré esa sala. Revisa código y WiFi, o únete por IP."); return; }
+                        File g=f!=null?f:findGame(found[1]);
+                        if(g==null){ toast("El anfitrión juega "+found[1]
+                            +" y no tienes ese ZIP. Impórtalo primero."); return; }
+                        if(!g.getName().equalsIgnoreCase(found[1])){
+                            toast("Ojo: el anfitrión juega "+found[1]); }
+                        playNet(g,"guest",code,found[0]);
+                    });
+                }).start();
+            });
+    }
+    void joinByIp(File f){
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        EditText ip=input("IP del anfitrión, ej. 192.168.1.50"); col.addView(ip);
+        EditText code=input("Código de sala (si te lo dieron)"); col.addView(code);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        dialogView("🌐 Unirme por IP · "+base(f),
+            "El anfitrión ve su IP al crear la sala. Misma WiFi.",col,"Entrar como P2",()->{
+                String v=ip.getText().toString().trim();
+                if(v.isEmpty()){toast("Escribe la IP");return;}
+                playNet(f,"guest",code.getText().toString().trim(),v);
+            });
+    }
+    android.net.wifi.WifiManager.MulticastLock mlock;
+    void acquireMulticast(){
+        try{ android.net.wifi.WifiManager wm=(android.net.wifi.WifiManager)
+                getApplicationContext().getSystemService(WIFI_SERVICE);
+            if(wm!=null){ mlock=wm.createMulticastLock("orange-arcade");
+                mlock.setReferenceCounted(false); mlock.acquire(); }
+        }catch(Exception ignored){}
+    }
+    EditText input(String hint){
+        EditText e=new EditText(this); e.setHint(hint); e.setSingleLine(true);
+        e.setTextColor(Color.WHITE); e.setHintTextColor(MUTED);
+        e.setBackground(round(CARD,dp(16),ORANGE)); e.setPadding(dp(16),dp(12),dp(16),dp(12));
+        return e;
+    }
+    void dialog(String title,String msg,EditText e,String ok,Runnable run){
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        if(msg!=null){ TextView m=new TextView(this); m.setText(msg); m.setTextColor(CREAM);
+            m.setPadding(0,0,0,dp(10)); col.addView(m); }
+        if(e!=null)col.addView(e);
+        dialogView(title,null,col,ok,run);
+    }
+    void dialogView(String title,String msg,View body,String ok,Runnable run){
+        Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView sv=new ScrollView(this);
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(22),dp(22),dp(22),dp(22)); col.setBackground(grad(CARD,BG,dp(28)));
+        TextView t=new TextView(this); t.setText(title); t.setTextColor(Color.WHITE);
+        t.setTextSize(22); t.setTypeface(Typeface.DEFAULT_BOLD); col.addView(t);
+        if(msg!=null){ TextView m=new TextView(this); m.setText(msg); m.setTextColor(CREAM);
+            m.setPadding(0,dp(10),0,dp(10)); col.addView(m); }
+        if(body!=null)col.addView(body);
+        Button b=new Button(this); b.setText(ok); b.setAllCaps(false);
+        b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight(dp(54));
+        b.setBackground(grad(ORANGE,ORANGE2,dp(26)));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.setMargins(0,dp(14),0,dp(6));
+        b.setLayoutParams(lp); b.setOnClickListener(v->{d.dismiss(); run.run();}); col.addView(b);
+        Button c=new Button(this); c.setText("Cancelar"); c.setAllCaps(false);
+        c.setTextColor(Color.WHITE); c.setTypeface(Typeface.DEFAULT_BOLD); c.setMinHeight(dp(50));
+        c.setBackground(round(CARD,dp(24),ORANGE)); c.setOnClickListener(v->d.dismiss()); col.addView(c);
+        sv.addView(col); d.setContentView(sv);
+        if(d.getWindow()!=null){ d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            d.getWindow().setLayout(-1,-2); }
+        d.show();
+    }
+
+    // ---------- 🌐 Carátulas online (solo al pedirlas) ----------
+    void coverOnline(File f){
+        EditText e=input("Nombre exacto (opcional)"); e.setText(base(f));
+        dialog("🌐 Carátula online · "+base(f),
+            "Solo ahora, con tu permiso, busco en libretro-thumbnails (MAME). "
+            +"Si el set no aparece, escribe el título exacto del juego, ej. Metal Slug - Super Vehicle-001.",
+            e,"Buscar y descargar",()->{
+                String name=e.getText().toString().trim();
+                toast("Buscando carátula…");
+                new Thread(()->{
+                    boolean ok=fetchCover(f,name);
+                    runOnUiThread(()->{ toast(ok?"Carátula lista ✓"
+                        :"No apareció. Prueba el título exacto o ponla manual 🖼"); refresh(); });
+                }).start();
+            });
+    }
+    boolean fetchCover(File f,String name){
+        List<String> urls=new ArrayList<>();
+        String[] systems={"MAME","MAME 2003-Plus"};
+        String[] types={"Named_Boxarts","Named_Snaps","Named_Titles"};
+        String[] names={name,base(f)};
+        for(String nm:names) for(String sys:systems) for(String ty:types)
+            urls.add("https://thumbnails.libretro.com/"+enc(sys)+"/"+ty+"/"+enc(nm)+".png");
+        urls.add("https://www.arcadeitalia.net/media/mame.current/flyers/"+enc(base(f))+".png");
+        urls.add("https://www.arcadeitalia.net/media/mame.current/snap/"+enc(base(f))+".png");
+        for(String u:new LinkedHashSet<>(urls)){
+            try{
+                HttpURLConnection c=(HttpURLConnection)new URL(u).openConnection();
+                c.setConnectTimeout(6000); c.setReadTimeout(8000);
+                c.setRequestProperty("User-Agent","OrangeArcade/1.2 (zakponeck)");
+                if(c.getResponseCode()!=200)continue;
+                Bitmap bmp=BitmapFactory.decodeStream(c.getInputStream());
+                if(bmp==null)continue;
+                File dir=new File(getFilesDir(),"covers"); dir.mkdirs();
+                try(OutputStream o=new FileOutputStream(new File(dir,base(f)+".png"))){
+                    bmp.compress(Bitmap.CompressFormat.PNG,100,o); }
+                return true;
+            }catch(Exception ignored){}
+        }
+        return false;
+    }
+    static String enc(String s){
+        try{ return URLEncoder.encode(s,"UTF-8").replace("+","%20"); }
+        catch(Exception e){ return s; }
+    }
+    void coverBulk(){
+        List<File> missing=new ArrayList<>();
+        for(File f:games) if(!new File(getFilesDir(),"covers/"+base(f)+".png").isFile())missing.add(f);
+        if(missing.isEmpty()){ toast("Todos tus juegos ya tienen carátula ✓"); return; }
+        sheet("🌐 Carátulas faltantes","Faltan "+missing.size()+" carátulas. "
+            +"Las descargo ahora, una por una, de libretro-thumbnails. Nada se descarga solo.",
+            new String[]{"Descargar "+missing.size()+" ahora"},w->{
+                toast("Descargando carátulas…");
+                new Thread(()->{ int ok=0;
+                    for(File f:missing) if(fetchCover(f,base(f)))ok++;
+                    final int n=ok;
+                    runOnUiThread(()->{ toast("Carátulas: "+n+"/"+missing.size()+" ✓"); refresh(); });
+                }).start();
+            });
+    }
+
+    // ---------- 🏅 Hiscores locales ----------
+    // Entradas manuales: nombre|puntaje|fecha en prefs scores_<juego>.
+    // Archivos del núcleo: saves/<juego>.hi / .nv / .sav (según el juego).
+    List<String[]> scoreList(String game){
+        List<String[]> out=new ArrayList<>();
+        String raw=prefs.getString("scores_"+game,"");
+        if(!raw.isEmpty()) for(String line:raw.split("\n")){
+            String[] p=line.split("\\|",3); if(p.length>=2)out.add(p); }
+        out.sort((a,b)->Long.compare(parseLong(b[1]),parseLong(a[1])));
+        return out;
+    }
+    static long parseLong(String s){ try{return Long.parseLong(s.trim());}catch(Exception e){return 0;} }
+    void saveScores(String game,List<String[]> list){
+        StringBuilder sb=new StringBuilder();
+        for(String[] p:list){ if(sb.length()>0)sb.append("\n");
+            sb.append(p[0]).append("|").append(p[1]).append("|").append(p.length>2?p[2]:""); }
+        prefs.edit().putString("scores_"+game,sb.toString()).apply();
+    }
+    void hiscores(File f){
+        if(f==null){
+            if(games.isEmpty()){ toast("Importa primero tus ZIP"); return; }
+            String[] names=new String[games.size()];
+            for(int i=0;i<games.size();i++){
+                File g=games.get(i);
+                names[i]="🏅 "+base(g)+" · "+scoreList(base(g)).size()+" puntajes"
+                    +(coreHiFile(g)!=null?" · hiscore del núcleo ✓":"");
+            }
+            sheet("🏅 Hiscores locales","Puntajes guardados en tu teléfono, por juego. "
+                +"El hiscore automático del núcleo (.hi/.nv) se conserva en saves y entra en el respaldo.",
+                names,w->hiscores(games.get(w)));
+            return;
+        }
+        String game=base(f); List<String[]> list=scoreList(game);
+        StringBuilder msg=new StringBuilder();
+        if(list.isEmpty())msg.append("Sin puntajes registrados todavía.\n");
+        for(int i=0;i<list.size();i++)
+            msg.append(i+1).append(". ").append(list.get(i)[0]).append(" — ")
+               .append(list.get(i)[1]).append(list.get(i).length>2&&!list.get(i)[2].isEmpty()
+               ?" · "+list.get(i)[2]:"").append("\n");
+        File hi=coreHiFile(f);
+        msg.append("\nHiscore del núcleo: ").append(hi==null
+            ?"este juego aún no genera .hi/.nv (importa hiscore.dat con ＋ ROMs si tu set lo usa)"
+            :hi.getName()+" · "+hi.length()+" bytes · "+new Date(hi.lastModified()));
+        sheet("🏅 Hiscores · "+game,msg.toString(),new String[]{
+            "＋ Registrar puntaje","📤 Exportar puntajes (CSV)",
+            hi==null?"📥 Importar hiscore (.hi/.nv)":"📤 Exportar hiscore del núcleo",
+            "📥 Importar hiscore (.hi/.nv)","🗑 Borrar un puntaje","🧹 Borrar todos los puntajes"},w->{
+            if(w==0)addScore(f);
+            else if(w==1)exportScores(f);
+            else if(w==2&&hi!=null)exportFile(hi);
+            else if(w==2||w==3){ hiTarget=f; pick(REQ_IMPORT_HI,false); }
+            else if(w==4)deleteScore(f);
+            else sheet("Borrar puntajes de "+game+"?","Solo la tabla local; el hiscore del núcleo se conserva.",
+                new String[]{"Borrar todos"},x->{ saveScores(game,new ArrayList<>()); hiscores(f); });
+        });
+    }
+    File coreHiFile(File f){
+        for(String ext:new String[]{".hi",".nv"}){
+            File h=new File(getFilesDir(),"saves/"+base(f)+ext);
+            if(h.isFile())return h;
+        }
+        return null;
+    }
+    void addScore(File f){
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        EditText name=input("Nombre / iniciales"); col.addView(name);
+        EditText score=input("Puntaje"); score.setInputType(InputType.TYPE_CLASS_NUMBER);
+        col.addView(score);
+        dialogView("＋ Puntaje · "+base(f),null,col,"Guardar",()->{
+            String n=name.getText().toString().trim(), sc=score.getText().toString().trim();
+            if(n.isEmpty()||sc.isEmpty()){toast("Nombre y puntaje");return;}
+            List<String[]> list=scoreList(base(f));
+            list.add(new String[]{n.replace("|"," "),sc,
+                new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date())});
+            saveScores(base(f),list); hiscores(f);
+        });
+    }
+    void deleteScore(File f){
+        List<String[]> list=scoreList(base(f));
+        if(list.isEmpty()){toast("Sin puntajes");return;}
+        String[] names=new String[list.size()];
+        for(int i=0;i<list.size();i++)names[i]=(i+1)+". "+list.get(i)[0]+" — "+list.get(i)[1];
+        sheet("Borrar puntaje · "+base(f),null,names,w->{
+            list.remove(w); saveScores(base(f),list); hiscores(f); });
+    }
+    void exportScores(File f){
+        StringBuilder sb=new StringBuilder("juego,nombre,puntaje,fecha\n");
+        for(String[] p:scoreList(base(f)))
+            sb.append(base(f)).append(",").append(p[0].replace(","," ")).append(",")
+              .append(p[1]).append(",").append(p.length>2?p[2]:"").append("\n");
+        exportText=sb.toString();
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("text/csv"); i.putExtra(Intent.EXTRA_TITLE,"hiscores-"+base(f)+".csv");
+        startActivityForResult(i,REQ_EXPORT);
+    }
+    void exportFile(File f){
+        coverTarget=f; // se exporta como binario (ver onActivityResult .sav/.hi/.nv)
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/octet-stream"); i.putExtra(Intent.EXTRA_TITLE,f.getName());
+        startActivityForResult(i,REQ_EXPORT);
+    }
+    void importHi(Uri u) throws IOException {
+        if(hiTarget==null)return;
+        String name=displayName(u).toLowerCase(Locale.ROOT);
+        String ext=name.endsWith(".nv")?".nv":".hi";
+        File dir=new File(getFilesDir(),"saves"); dir.mkdirs();
+        try(InputStream in=getContentResolver().openInputStream(u);
+            OutputStream o=new FileOutputStream(new File(dir,base(hiTarget)+ext))){ copy(in,o); }
+        hiTarget=null;
+    }
+
+    // ---------- 🏆 Torneos locales ----------
+    // Formato prefs "tournaments": una línea por torneo, campos con URL-encode:
+    // nombre|juego|jugadores(csv)|partidos|creado   partidos: ronda;ronda  match=a~b~ganador~pa~pb
+    static String encF(String s){ try{return URLEncoder.encode(s,"UTF-8");}catch(Exception e){return s;} }
+    static String decF(String s){ try{return URLDecoder.decode(s,"UTF-8");}catch(Exception e){return s;} }
+    static class Tour{ String name,game,created; List<String> players=new ArrayList<>();
+        List<List<String[]>> rounds=new ArrayList<>(); }
+    List<Tour> tourList(){
+        List<Tour> out=new ArrayList<>();
+        String raw=prefs.getString("tournaments","");
+        if(raw.isEmpty())return out;
+        for(String line:raw.split("\n")){
+            String[] p=line.split("\\|",-1); if(p.length<5)continue;
+            Tour t=new Tour(); t.name=decF(p[0]); t.game=decF(p[1]); t.created=p[4];
+            for(String pl:p[2].split(",")) if(!pl.isEmpty())t.players.add(decF(pl));
+            if(!p[3].isEmpty()) for(String round:p[3].split(";")){
+                List<String[]> ms=new ArrayList<>();
+                for(String m:round.split(",")){ String[] f=m.split("~",-1);
+                    if(f.length>=5)ms.add(new String[]{decF(f[0]),decF(f[1]),decF(f[2]),f[3],f[4]}); }
+                t.rounds.add(ms);
+            }
+            out.add(t);
+        }
+        return out;
+    }
+    void saveTours(List<Tour> list){
+        StringBuilder sb=new StringBuilder();
+        for(Tour t:list){
+            if(sb.length()>0)sb.append("\n");
+            sb.append(encF(t.name)).append("|").append(encF(t.game)).append("|");
+            for(int i=0;i<t.players.size();i++){ if(i>0)sb.append(","); sb.append(encF(t.players.get(i))); }
+            sb.append("|");
+            for(int r=0;r<t.rounds.size();r++){ if(r>0)sb.append(";");
+                List<String[]> ms=t.rounds.get(r);
+                for(int i=0;i<ms.size();i++){ if(i>0)sb.append(",");
+                    String[] m=ms.get(i);
+                    sb.append(encF(m[0])).append("~").append(encF(m[1])).append("~")
+                      .append(encF(m[2])).append("~").append(m[3]).append("~").append(m[4]); } }
+            sb.append("|").append(t.created);
+        }
+        prefs.edit().putString("tournaments",sb.toString()).apply();
+    }
+    void tournaments(File f){
+        List<Tour> list=tourList();
+        String[] items=new String[list.size()+1];
+        items[0]="＋ Nuevo torneo"+(f==null?"":" · "+base(f));
+        for(int i=0;i<list.size();i++){ Tour t=list.get(i);
+            String champ=champion(t);
+            items[i+1]="🏆 "+t.name+" · "+t.game+" · "+t.players.size()+" jugadores"
+                +(champ!=null?" · campeón: "+champ:" · en curso"); }
+        sheet("🏆 Torneos locales","Bracket de eliminación simple en tu teléfono: "
+            +"creas, juegan (solo o multijugador WiFi), anotas puntajes y avanza el ganador.",
+            items,w->{ if(w==0){ if(f!=null)newTour(f); else pickGame(g->newTour(g)); }
+                       else openTour(list,w-1); });
+    }
+    void newTour(File f){
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        EditText name=input("Nombre del torneo"); col.addView(name);
+        EditText players=input("Jugadores separados por coma (2-16)"); col.addView(players);
+        dialogView("🏆 Nuevo torneo · "+base(f),
+            "Ej. Brandon, Anufa, PIZTO, Bagtur. Si no es potencia de 2, algunos pasan directo (bye).",
+            col,"Crear bracket",()->{
+                List<String> ps=new ArrayList<>();
+                for(String s:players.getText().toString().split(","))
+                    if(!s.trim().isEmpty())ps.add(s.trim());
+                if(ps.size()<2||ps.size()>16){toast("Entre 2 y 16 jugadores");return;}
+                Tour t=new Tour();
+                t.name=name.getText().toString().trim().isEmpty()?"Torneo "+base(f):name.getText().toString().trim();
+                t.game=base(f); t.players=ps;
+                t.created=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date());
+                int size=1; while(size<ps.size())size*=2;
+                List<String[]> round=new ArrayList<>();
+                for(int i=0;i<size/2;i++){
+                    String a=i<ps.size()?ps.get(i):"";
+                    String b=size-1-i<ps.size()?ps.get(size-1-i):"";
+                    String winner=a.isEmpty()?b:(b.isEmpty()?a:"");
+                    round.add(new String[]{a,b,winner,"",""});
+                }
+                t.rounds.add(round); advance(t);
+                List<Tour> list=tourList(); list.add(0,t); saveTours(list);
+                openTour(list,0);
+            });
+    }
+    void advance(Tour t){
+        // genera la siguiente ronda cuando la última está completa
+        while(true){
+            List<String[]> last=t.rounds.get(t.rounds.size()-1);
+            if(last.size()<=1)return;
+            for(String[] m:last) if(m[2].isEmpty())return;
+            List<String[]> next=new ArrayList<>();
+            for(int i=0;i<last.size();i+=2)
+                next.add(new String[]{last.get(i)[2],last.get(i+1)[2],"","",""});
+            t.rounds.add(next);
+        }
+    }
+    String champion(Tour t){
+        if(t.rounds.isEmpty())return null;
+        List<String[]> last=t.rounds.get(t.rounds.size()-1);
+        if(last.size()==1&&!last.get(0)[2].isEmpty())return last.get(0)[2];
+        return null;
+    }
+    void openTour(List<Tour> list,int idx){
+        Tour t=list.get(idx);
+        StringBuilder msg=new StringBuilder();
+        String[] roundNames={"Ronda","Semifinal","Final"};
+        for(int r=0;r<t.rounds.size();r++){
+            List<String[]> ms=t.rounds.get(r);
+            msg.append("\n— ").append(ms.size()==1?"🏆 Final":ms.size()==2?"Semifinales"
+                :"Ronda "+(r+1)).append(" —\n");
+            for(String[] m:ms)
+                msg.append(m[0].isEmpty()?"(bye)":m[0]).append(" vs ")
+                   .append(m[1].isEmpty()?"(bye)":m[1])
+                   .append(m[3].isEmpty()?"":"  ["+m[3]+"-"+m[4]+"]")
+                   .append(m[2].isEmpty()?"":"  → "+m[2]).append("\n");
+        }
+        String champ=champion(t);
+        if(champ!=null)msg.append("\n👑 CAMPEÓN: ").append(champ).append("\n");
+        // tabla de posiciones: victorias y puntos anotados
+        Map<String,int[]> table=new LinkedHashMap<>();
+        for(String pl:t.players)table.put(pl,new int[2]);
+        for(List<String[]> ms:t.rounds) for(String[] m:ms){
+            if(!m[2].isEmpty()&&table.containsKey(m[2]))table.get(m[2])[0]++;
+            if(table.containsKey(m[0]))table.get(m[0])[1]+=(int)parseLong(m[3]);
+            if(table.containsKey(m[1]))table.get(m[1])[1]+=(int)parseLong(m[4]);
+        }
+        List<Map.Entry<String,int[]>> sorted=new ArrayList<>(table.entrySet());
+        sorted.sort((a,b)->b.getValue()[0]!=a.getValue()[0]
+            ?b.getValue()[0]-a.getValue()[0]:b.getValue()[1]-a.getValue()[1]);
+        msg.append("\n📊 Posiciones (victorias · puntos):\n");
+        for(Map.Entry<String,int[]> e:sorted)
+            msg.append("· ").append(e.getKey()).append(" — ").append(e.getValue()[0])
+               .append("V · ").append(e.getValue()[1]).append(" pts\n");
+        // partidos pendientes como botones
+        List<int[]> pending=new ArrayList<>(); List<String> labels=new ArrayList<>();
+        for(int r=0;r<t.rounds.size();r++) for(int i=0;i<t.rounds.get(r).size();i++){
+            String[] m=t.rounds.get(r).get(i);
+            if(m[2].isEmpty()&&!m[0].isEmpty()&&!m[1].isEmpty()){
+                pending.add(new int[]{r,i}); labels.add("⚔ "+m[0]+" vs "+m[1]+" · anotar resultado");
+            }
+        }
+        labels.add("▶ Jugar "+t.game); labels.add("👥 Jugar multijugador WiFi");
+        labels.add("📤 Exportar torneo (texto)"); labels.add("🗑 Borrar torneo");
+        sheet("🏆 "+t.name+" · "+t.game,msg.toString(),
+            labels.toArray(new String[0]),w->{
+                if(w<pending.size()) tourResult(list,idx,pending.get(w)[0],pending.get(w)[1]);
+                else if(w==pending.size()){ File g=findGame(t.game+".zip");
+                    if(g!=null)play(g); else toast("No encuentro "+t.game+".zip"); }
+                else if(w==pending.size()+1){ File g=findGame(t.game+".zip");
+                    if(g!=null)multiMenu(g); else toast("No encuentro "+t.game+".zip"); }
+                else if(w==pending.size()+2){
+                    exportText="🏆 "+t.name+" · "+t.game+" · "+t.created+"\n"+msg;
+                    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_TITLE,"torneo-"+t.game+".txt");
+                    startActivityForResult(i,REQ_EXPORT);
+                } else sheet("Borrar torneo "+t.name+"?",null,new String[]{"Borrar"},
+                    x->{ list.remove(idx); saveTours(list); tournaments(null); });
+            });
+    }
+    void tourResult(List<Tour> list,int idx,int r,int i){
+        Tour t=list.get(idx); String[] m=t.rounds.get(r).get(i);
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        EditText pa=input("Puntaje de "+m[0]); pa.setInputType(InputType.TYPE_CLASS_NUMBER); col.addView(pa);
+        EditText pb=input("Puntaje de "+m[1]); pb.setInputType(InputType.TYPE_CLASS_NUMBER); col.addView(pb);
+        dialogView("⚔ "+m[0]+" vs "+m[1],"Gana el puntaje mayor. Si empatan, eliges ganador después.",
+            col,"Guardar resultado",()->{
+                long a=parseLong(pa.getText().toString()), b=parseLong(pb.getText().toString());
+                m[3]=String.valueOf(a); m[4]=String.valueOf(b);
+                if(a==b){
+                    sheet("Empate "+a+"-"+b+" · ¿quién avanza?",null,
+                        new String[]{m[0],m[1]},w->{ m[2]=w==0?m[0]:m[1];
+                            advance(t); saveTours(list); openTour(list,idx); });
+                    return;
+                }
+                m[2]=a>b?m[0]:m[1]; advance(t); saveTours(list); openTour(list,idx);
+            });
+    }
+
+    // ---------- respaldo de datos Orange (hiscores/torneos/skin/shader) ----------
+    String orangeData(){
+        StringBuilder sb=new StringBuilder();
+        sb.append("skin=").append(prefs.getInt("skin",0)).append("\n");
+        sb.append("shader=").append(prefs.getInt("shader",0)).append("\n");
+        for(Map.Entry<String,?> e:prefs.getAll().entrySet())
+            if(e.getKey().startsWith("scores_")||e.getKey().equals("tournaments"))
+                sb.append(e.getKey()).append("=")
+                  .append(encF(String.valueOf(e.getValue()))).append("\n");
+        return sb.toString();
+    }
+    void restoreOrangeData(String data){
+        SharedPreferences.Editor ed=prefs.edit();
+        for(String line:data.split("\n")){
+            int i=line.indexOf('='); if(i<=0)continue;
+            String k=line.substring(0,i), v=line.substring(i+1);
+            if(k.equals("skin")||k.equals("shader"))ed.putInt(k,(int)parseLong(v));
+            else if(k.startsWith("scores_")||k.equals("tournaments"))ed.putString(k,decF(v));
+        }
+        ed.apply();
+    }
+
     @Override protected void onResume(){ super.onResume(); if(list!=null)refresh(); }
 }

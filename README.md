@@ -22,7 +22,21 @@ Emulador arcade para Android de **zakponeck**
 - APK universal arm64-v8a / armeabi-v7a / x86_64 / x86, Android 7+,
   TV/tablet/foldable. Créditos en Ajustes: zakponeck.
 
-Multijugador: todavía no (primero lo importante); vendrá después.
+## v1.2
+
+- **Multijugador WiFi 2 jugadores** (misma red, sin servidor): crear sala con
+  código de 6 dígitos o unirse por IP. Ambos necesitan el mismo ZIP y la misma
+  versión; anfitrión = P1, invitado = P2. Entradas por UDP (~30/s) y foto de
+  estado del anfitrión por TCP al entrar, cada 20 s y al pedir resync. No es
+  rollback tipo GGPO: si se separan, verás un salto al resincronizar.
+- **Carátulas online solo al pedirlas** (libretro-thumbnails MAME, por juego o
+  faltantes); nada se descarga solo. Si el set no aparece, título exacto o manual.
+- **Hiscores locales**: tabla por juego (registrar/borrar/exportar CSV), importar
+  y exportar el hiscore del núcleo (.hi/.nv); entran en el respaldo ZIP/WebDAV.
+- **Torneos locales**: bracket de eliminación simple (2-16, byes), puntajes por
+  partido, tabla de posiciones, exportar resultado.
+- **Skins de cabina** (6) y **shaders** CRT / LCD / scanlines / píxel perfecto,
+  con marquesina y marco neón. Menús propios, sin diálogos de Android.
 
 ## Compilar
 
