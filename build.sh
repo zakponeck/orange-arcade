@@ -16,13 +16,19 @@ if [ ! -d "$WORK/mame/.git" ]; then
 fi
 echo "MAME 2003-Plus $(git -C "$WORK/mame" rev-parse HEAD)"
 cp "$WORK/mame/LICENSE.md" app/src/main/assets/LICENSE-MAME2003-Plus.txt
+# armeabi-v7a: el CRC32 por hardware (target crc) truena el backend de clang;
+# se desactiva esa ruta y usa tabla (idempotente)
+sed -i 's/defined(__ARM_ARCH) && __ARM_ARCH >= 7/defined(__ARM_ARCH) \&\& __ARM_ARCH >= 99/' \
+  "$WORK/mame/src/libretro-common/encodings/encoding_crc32.c" || true
 
 rm -rf "$WORK/apk"; mkdir -p "$WORK/apk/lib"
 for ABI in $ABIS; do
   echo "=== MAME 2003-Plus $ABI ==="
+  EXTRA=""
+  # armeabi-v7a: clang activa CRC32 ARMv8 y el backend truena; sin él usa tabla
   (cd "$WORK/mame/jni" && "$ANDROID_NDK_HOME/ndk-build" -j"$(nproc)" \
      APP_ABI="$ABI" APP_PLATFORM=android-24 APP_OPTIM=release NDK_PROJECT_PATH=. \
-     APP_BUILD_SCRIPT=./Android.mk NDK_APPLICATION_MK=./Application.mk)
+     APP_BUILD_SCRIPT=./Android.mk NDK_APPLICATION_MK=./Application.mk $EXTRA)
   mkdir -p "$WORK/apk/lib/$ABI"
   cp "$(find "$WORK/mame/jni/libs/$ABI" -name '*.so' | head -1)" "$WORK/apk/lib/$ABI/libmame.so"
 
