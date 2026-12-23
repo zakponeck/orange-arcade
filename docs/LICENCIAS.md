@@ -14,3 +14,7 @@
 
 Texto completo de licencia dentro del APK: `assets/LICENSE-MAME2003-Plus.txt`,
 además de `assets/CREDITOS.txt`.
+- **FBNeo** (segundo núcleo opcional, solo si el APK lo trae en esa
+  arquitectura): licencia FBNeo **no comercial** — app gratis, no se vende.
+  Fuente: https://github.com/libretro/FBNeo. Si el APK no lo trae, la app
+  usa MAME 2003-Plus y lo avisa; no se finge FBNeo.

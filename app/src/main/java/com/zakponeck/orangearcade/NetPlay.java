@@ -22,6 +22,12 @@ public class NetPlay {
         byte[] snapshot();
         void applySnapshot(byte[] state);
         void status(String text);
+        // Rollback: entradas con frame + historial (por defecto, sin rollback)
+        default int localFrame(){ return 0; }
+        default int localMaskAt(int frame){ return localMask(); }
+        default void remoteFrameInput(int frame,int mask){}
+        default int snapshotFrame(){ return 0; }
+        default void applySnapshotFrame(byte[] state,int frame){ applySnapshot(state); }
     }
     public static final int UDP_PORT = 47777, DISCOVERY_PORT = 47778, TCP_PORT = 47779;
     final Host host; final boolean isHost; final String code, game;
@@ -93,10 +99,11 @@ public class NetPlay {
                         while (alive) {
                             int type = in.readByte();
                             if (type == 'S') {
+                                int sframe = in.readInt();
                                 int len = in.readInt();
                                 if (len <= 0 || len > 32 * 1024 * 1024) break;
                                 byte[] data = new byte[len]; in.readFully(data);
-                                host.applySnapshot(data);
+                                host.applySnapshotFrame(data, sframe);
                                 host.status("👥 P2 conectado · estado sincronizado ✓");
                             } else if (type == 'W') {
                                 peerSeen = true; lastPeer = System.currentTimeMillis();
@@ -160,6 +167,14 @@ public class NetPlay {
                     int mask = ((p.getData()[1] & 255) << 24) | ((p.getData()[2] & 255) << 16)
                              | ((p.getData()[3] & 255) << 8) | (p.getData()[4] & 255);
                     host.remoteMask(mask);
+                } else if (type == 'F' && p.getLength() >= 6) {
+                    peerSeen = true; int count = p.getData()[1] & 255;
+                    for (int i = 0; i < count && 2 + i * 8 + 8 <= p.getLength(); i++) {
+                        int off = 2 + i * 8, fr = 0, mk = 0;
+                        for (int j = 0; j < 4; j++) fr = (fr << 8) | (p.getData()[off + j] & 255);
+                        for (int j = 0; j < 4; j++) mk = (mk << 8) | (p.getData()[off + 4 + j] & 255);
+                        host.remoteFrameInput(fr, mk);
+                    }
                 } else if (type == 'P' && p.getLength() >= 9) {
                     byte[] pong = new byte[9]; pong[0] = 'Q';
                     System.arraycopy(p.getData(), 1, pong, 1, 8);
@@ -183,6 +198,7 @@ public class NetPlay {
                     byte[] pkt = {(byte) 'I', (byte) (mask >> 24), (byte) (mask >> 16),
                                   (byte) (mask >> 8), (byte) mask};
                     sendRaw(pkt);
+                    sendFrameInputs();
                     if (++tick % 30 == 0) { // ping cada ~1 s
                         long t = System.currentTimeMillis(); byte[] ping = new byte[9]; ping[0] = 'P';
                         for (int i = 8; i >= 1; i--) { ping[i] = (byte) t; t >>= 8; }
@@ -276,6 +292,19 @@ public class NetPlay {
         }
     }
 
+    void sendFrameInputs() {
+        try {
+            int cur = host.localFrame(); if (cur <= 0) return;
+            int count = Math.min(12, cur);
+            byte[] pkt = new byte[2 + count * 8]; pkt[0] = 'F'; pkt[1] = (byte) count;
+            for (int i = 0; i < count; i++) {
+                int fr = cur - count + 1 + i, mk = host.localMaskAt(fr), off = 2 + i * 8;
+                for (int j = 3; j >= 0; j--) { pkt[off + j] = (byte) fr; fr >>= 8; }
+                for (int j = 3; j >= 0; j--) { pkt[off + 4 + j] = (byte) mk; mk >>= 8; }
+            }
+            sendRaw(pkt);
+        } catch (Exception ignored) {}
+    }
     void sendSnapshot() {
         new Thread(() -> {
             try {
@@ -284,7 +313,8 @@ public class NetPlay {
                 synchronized (this) {
                     if (tcpOut == null) return;
                     DataOutputStream out = new DataOutputStream(tcpOut);
-                    out.writeByte('S'); out.writeInt(state.length); out.write(state); out.flush();
+                    out.writeByte('S'); out.writeInt(host.snapshotFrame());
+                    out.writeInt(state.length); out.write(state); out.flush();
                 }
             } catch (Exception ignored) {}
         }).start();

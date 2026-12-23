@@ -48,6 +48,18 @@ for ABI in $ABIS; do
   done
 done
 
+# FBNeo opcional: si hay libfbneo.so precompilada por ABI en .build/fbneo-libs, entra;
+# si no, la app usa MAME y avisa (FBNeo no se finge).
+for ABI in $ABIS; do
+  if [ -f "$WORK/fbneo-libs/$ABI/libfbneo.so" ]; then
+    cp "$WORK/fbneo-libs/$ABI/libfbneo.so" "$WORK/apk/lib/$ABI/libfbneo.so"
+    echo "FBNeo incluido en $ABI"
+  fi
+done
+if [ -f "$WORK/fbneo-libs/LICENSE.md" ]; then
+  cp "$WORK/fbneo-libs/LICENSE.md" app/src/main/assets/LICENSE-FBNeo.txt || true
+fi
+
 # 2) Recursos + Java -> dex
 BT="$ANDROID_HOME/build-tools/35.0.0"; PLATFORM="$ANDROID_HOME/platforms/android-35/android.jar"
 rm -rf "$WORK/classes" "$WORK/gen"; mkdir -p "$WORK/classes"

@@ -51,8 +51,12 @@ static struct {
 #define MAX_H 768
 static uint16_t framebuf[MAX_W * MAX_H];
 static unsigned frame_w = 256, frame_h = 240, pixel_format = 2;
-static volatile int buttons[2][16]; // puerto 0 = P1, puerto 1 = P2 (multijugador WiFi)
+static volatile int buttons[4][16]; // puerto 0 = P1, puerto 1 = P2 (multijugador WiFi)
+static volatile int analog_state[4][2][2]; // [puerto][stick][eje] -32768..32767 (volante)
+static volatile int mouse_delta[4][2]; static volatile int mouse_btn[4][2];
+static volatile int gun_pos[4][2]; static volatile int gun_trigger[4];
 static char system_dir[1024] = "", save_dir[1024] = "";
+static char opt_keys[16][128]; static char opt_vals[16][128]; static int opt_count = 0;
 static double sample_rate = 48000;
 
 #define AUDIO_CAP (65536 * 2)
@@ -73,6 +77,8 @@ static bool env_cb(unsigned cmd, void* data) {
                            !strcmp(v->key,"mame2003-plus_skip_warnings") ||
                            !strcmp(v->key,"mame2003-plus_cheat_input_ports")))
                 { v->value = "enabled"; return true; }
+            for (int i = 0; i < opt_count; i++)
+                if (v->key && !strcmp(v->key, opt_keys[i])) { v->value = opt_vals[i]; return true; }
             v->value = NULL; return false; }
         case ENV_GET_VARIABLE_UPDATE: *(bool*)data = false; return true;
         case ENV_GET_CAN_DUPE: *(bool*)data = true; return true;
@@ -120,9 +126,22 @@ static size_t audio_batch_cb(const int16_t* data, size_t frames) {
 }
 static void poll_cb(void) {}
 static int16_t state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
-    (void)index;
-    if (port > 1 || device != 1 || id >= 16) return 0; // RETRO_DEVICE_JOYPAD, 2 jugadores
-    return buttons[port][id] ? 1 : 0;
+    if (port > 3) return 0;
+    if (device == 1) return id < 16 && buttons[port][id] ? 1 : 0; // JOYPAD
+    if (device == 5) { // ANALOG: index 0/1 stick, id 0=X 1=Y (volante = stick izq X)
+        if (index > 1 || id > 1) return 0;
+        return (int16_t)analog_state[port][index][id]; }
+    if (device == 2) { // MOUSE: id 0=X 1=Y (delta) 2=izq 3=der
+        if (id < 2) { int v = mouse_delta[port][id]; mouse_delta[port][id] = 0; return (int16_t)v; }
+        if (id < 4) return mouse_btn[port][id - 2] ? 1 : 0;
+        return 0; }
+    if (device == 4) { // LIGHTGUN: id 0=X 1=Y (-32768..32767) 2=gatillo 6=start 7=select
+        if (id < 2) return (int16_t)gun_pos[port][id];
+        if (id == 2) return gun_trigger[port] ? 1 : 0;
+        if (id == 6) return buttons[port][3] ? 1 : 0;
+        if (id == 7) return buttons[port][2] ? 1 : 0;
+        return 0; }
+    return 0;
 }
 #define SYM(name) do { R.name = dlsym(handle, "retro_" #name); if (!R.name) return JNI_FALSE; } while (0)
 
@@ -159,7 +178,7 @@ JNIEXPORT jboolean JNICALL Java_com_zakponeck_orangearcade_Native_loadGame(JNIEn
     bool ok = R.load_game(&info);
     (*env)->ReleaseStringUTFChars(env, path, p);
     if (ok) {
-        R.set_controller_port_device(0, 1); R.set_controller_port_device(1, 1);
+        for (unsigned i=0;i<4;i++) R.set_controller_port_device(i, 1);
         struct retro_system_av_info av; memset(&av, 0, sizeof(av));
         R.get_system_av_info(&av);
         if (av.timing.sample_rate > 8000) sample_rate = av.timing.sample_rate;
@@ -192,7 +211,7 @@ JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_setButton(JNIEnv* 
     (void)env; (void)cls; if (id >= 0 && id < 16) buttons[0][id] = p ? 1 : 0;
 }
 JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_setButtonPort(JNIEnv* env, jclass cls, jint port, jint id, jboolean p) {
-    (void)env; (void)cls; if (port >= 0 && port < 2 && id >= 0 && id < 16) buttons[port][id] = p ? 1 : 0;
+    (void)env; (void)cls; if (port >= 0 && port < 4 && id >= 0 && id < 16) buttons[port][id] = p ? 1 : 0;
 }
 JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_reset(JNIEnv* env, jclass cls) { (void)env; (void)cls; if (handle) R.reset(); }
 JNIEXPORT jbyteArray JNICALL Java_com_zakponeck_orangearcade_Native_serialize(JNIEnv* env, jclass cls) {
@@ -234,6 +253,34 @@ JNIEXPORT jboolean JNICALL Java_com_zakponeck_orangearcade_Native_setCheat(JNIEn
     return JNI_TRUE;
 }
 JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_resetCheats(JNIEnv* env, jclass cls) { (void)env; (void)cls; if (handle) R.cheat_reset(); }
+JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_setAnalog(JNIEnv* env, jclass cls, jint port, jint index, jint x, jint y) {
+    (void)env; (void)cls; if (port<0||port>3||index<0||index>1) return;
+    analog_state[port][index][0]=x<-32768?-32768:(x>32767?32767:x);
+    analog_state[port][index][1]=y<-32768?-32768:(y>32767?32767:y);
+}
+JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_setMouse(JNIEnv* env, jclass cls, jint port, jint dx, jint dy, jboolean l, jboolean r) {
+    (void)env; (void)cls; if (port<0||port>3) return;
+    mouse_delta[port][0]+=dx; mouse_delta[port][1]+=dy;
+    mouse_btn[port][0]=l?1:0; mouse_btn[port][1]=r?1:0;
+}
+JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_setLightgun(JNIEnv* env, jclass cls, jint port, jint x, jint y, jboolean t) {
+    (void)env; (void)cls; if (port<0||port>3) return;
+    gun_pos[port][0]=x<-32768?-32768:(x>32767?32767:x);
+    gun_pos[port][1]=y<-32768?-32768:(y>32767?32767:y);
+    gun_trigger[port]=t?1:0;
+}
+JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_setControllerDevice(JNIEnv* env, jclass cls, jint port, jint device) {
+    (void)env; (void)cls; if (handle && port>=0 && port<2) R.set_controller_port_device((unsigned)port,(unsigned)device);
+}
+JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_setCoreOption(JNIEnv* env, jclass cls, jstring k, jstring v) {
+    (void)cls; const char* ks = (*env)->GetStringUTFChars(env, k, NULL);
+    const char* vs = (*env)->GetStringUTFChars(env, v, NULL);
+    int slot = -1;
+    for (int i = 0; i < opt_count; i++) if (!strcmp(opt_keys[i], ks)) slot = i;
+    if (slot < 0 && opt_count < 16) slot = opt_count++;
+    if (slot >= 0) { snprintf(opt_keys[slot],128,"%s",ks); snprintf(opt_vals[slot],128,"%s",vs); }
+    (*env)->ReleaseStringUTFChars(env, k, ks); (*env)->ReleaseStringUTFChars(env, v, vs);
+}
 JNIEXPORT void JNICALL Java_com_zakponeck_orangearcade_Native_unload(JNIEnv* env, jclass cls) {
     (void)env; (void)cls;
     if (handle) { R.unload_game(); R.deinit(); dlclose(handle); handle = NULL; }

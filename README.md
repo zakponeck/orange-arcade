@@ -22,6 +22,35 @@ Emulador arcade para Android de **zakponeck**
 - APK universal arm64-v8a / armeabi-v7a / x86_64 / x86, Android 7+,
   TV/tablet/foldable. Créditos en Ajustes: zakponeck.
 
+## v1.3
+
+- **Aviso de BIOS faltante**: si un juego necesita `neogeo.zip` (Metal Slug,
+  KOF, Samurai Shodown…), `pgm.zip` u otro set padre y no está importado, la
+  app avisa antes de jugar y ofrece importarlo. La BIOS no se incluye ni se
+  descarga. Los sets BIOS se marcan 🧩 en la biblioteca.
+- **Verificar ROMset** (mantén pulsado un juego): integridad ZIP/CRC real,
+  archivos y tamaño, BIOS/padre conocido faltante. No es la auditoría
+  completa de MAME.
+- **CHD**: importa `.chd` junto al ZIP del juego (se marca 💿; no se abre solo).
+- **Samples/artwork**: importa ZIP con `sample`/`artwork` en el nombre; van a
+  `system/samples` y `system/artwork` y se copian donde el núcleo los busca.
+  El artwork PNG/ZIP se puede usar como overlay/bezel.
+- **Lightgun** (toca la pantalla: mira + disparo), **volante** (arrastra o
+  inclina; A/B pedales), **Tate** 90°/270° y **overlays** neón/madera/carbono/
+  artwork, guardados por juego en ☰.
+- **DIP switches y servicio**: dificultad/vidas/monedas por juego como
+  opciones del núcleo (MAME 2003-Plus no expone todos los DIP de cada placa)
+  y botón de servicio/test.
+- **4 jugadores local** con mandos Bluetooth/USB (P1-P4; táctil = P1).
+- **MP4**: graba 10 s H.264 sin audio en videos de la app.
+- **Logros locales** y **sync ampliado** (samples/artwork/cheat, hiscores,
+  torneos, logros, DIP, modos, núcleo, favoritos y cheats en el respaldo).
+- **Rollback WiFi**: entradas con número de frame e historial, predicción del
+  rival y re-simulación desde el anillo de estados si una entrada llega tarde
+  y distinta; el resync por estado sigue como respaldo. Misma versión en ambos.
+- **FBNeo** como segundo núcleo opcional por juego solo si el APK lo trae en
+  esa arquitectura; si no, usa MAME y avisa. Licencia FBNeo no comercial.
+
 ## v1.2.1
 
 - Pulido: biblioteca con reciclado de filas y caché de carátulas (scroll más

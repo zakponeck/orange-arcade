@@ -21,7 +21,7 @@ import java.util.zip.*;
 public class MainActivity extends Activity {
     static final int REQ_IMPORT=1, REQ_SCAN=2, REQ_COVER=3, REQ_EXPORT=4, REQ_IMPORT_ZIP=5, REQ_IMPORT_HI=6;
     String exportText; File hiTarget;
-    static final String[] EXT={".zip"}; // sets arcade: el ZIP va intacto, su nombre es el set
+    static final String[] EXT={".zip",".chd"}; // sets arcade: el ZIP va intacto, su nombre es el set; CHD = disco
     List<File> games=new ArrayList<>(), shown=new ArrayList<>();
     String filter="Todos"; File coverTarget;
     EditText search; ListView list; TextView status; SharedPreferences prefs;
@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
         LinearLayout chips=new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL);
         for(String f:new String[]{"Todos","★ Favoritos"})
             chips.addView(btn(f,v->{filter=f; refresh();}));
+        chips.addView(btn("🏆 Logros",v->achievements()));
         root.addView(chips);
         search=new EditText(this); search.setHint("Buscar juego…"); search.setTextColor(Color.WHITE);
         search.setHintTextColor(MUTED); search.setSingleLine(true); search.setMinHeight(dp(52));
@@ -180,7 +181,11 @@ public class MainActivity extends Activity {
                 name.setText((prefs.getBoolean("fav_"+f.getName(),false)?"★ ":"")+base(f));
                 long mins=prefs.getLong("time_"+f.getName(),0)/60000;
                 int states=stateCounts.containsKey(f.getName())?stateCounts.get(f.getName()):0;
-                meta.setText(system(f)+" · "+(f.length()/1024)+" KB · estados "+states+"/10 · jugado "+mins+" min");
+                String badge=f.getName().toLowerCase(Locale.ROOT).endsWith(".chd")?"💿 CHD (disco)"
+                    :RomCheck.isBios(base(f))?"🧩 BIOS/padre":"ARCADE";
+                String miss=RomCheck.missingFor(f,romsDir());
+                meta.setText(badge+" · "+(f.length()/1024)+" KB · estados "+states+"/10 · jugado "+mins+" min"
+                    +(miss!=null?" · ⚠ falta "+miss+".zip":""));
                 play.setContentDescription("Jugar "+base(f));
                 play.setOnClickListener(x->play(f));
                 return v;
@@ -212,11 +217,71 @@ public class MainActivity extends Activity {
         coverCache.put(base(f),b);
         return b;
     }
-    void play(File f){ playNet(f,null,null,null); }
+    void play(File f){
+        String low=f.getName().toLowerCase(Locale.ROOT);
+        if(low.endsWith(".chd")){
+            sheet("💿 "+f.getName(),"Es un disco CHD: no se abre solo. Importa también el ZIP del juego "
+                +"y déjalo junto al CHD; MAME lo encuentra al abrir el juego. La app no incluye CHD ni juegos.",
+                new String[]{"🔍 Verificar CHD","＋ Importar ZIP del juego"},w->{
+                if(w==0)verifyRom(f); else pick(REQ_IMPORT,true); });
+            return;
+        }
+        if(RomCheck.isBios(base(f))){
+            sheet("🧩 "+base(f)+" es BIOS/set padre","No es un juego: es el archivo que otros juegos necesitan "
+                +"junto a ellos (ej. neogeo.zip para Metal Slug/KOF). Ya está en su sitio si lo importaste.",
+                new String[]{"🔍 Verificar","▶ Intentar abrir de todos modos"},w->{
+                if(w==0)verifyRom(f); else playNet(f,null,null,null); });
+            return;
+        }
+        String miss=RomCheck.missingFor(f,romsDir());
+        if(miss!=null){
+            sheet("⚠ Falta "+miss+".zip","Este juego necesita "+miss+".zip (BIOS/set padre) junto a los juegos "
+                +"y no lo tienes importado. Sin eso MAME no abre. La app no incluye ni descarga BIOS: impórtala tú con ＋ ROMs.",
+                new String[]{"＋ Importar "+miss+".zip ahora","🔍 Verificar ROMset","▶ Jugar de todos modos"},w->{
+                if(w==0)pick(REQ_IMPORT,true); else if(w==1)verifyRom(f);
+                else playNet(f,null,null,null); });
+            return;
+        }
+        playNet(f,null,null,null);
+    }
+    void verifyRom(File f){
+        toast("Verificando "+f.getName()+"…");
+        new Thread(()->{ String msg=RomCheck.summary(f,romsDir());
+            prefs.edit().putBoolean("ach_verify",true).apply();
+            runOnUiThread(()->sheet("🔍 "+f.getName(),msg,null,null)); }).start();
+    }
+    void achievements(){
+        long totalTime=0; int scores=0;
+        for(Map.Entry<String,?> e:prefs.getAll().entrySet()){
+            if(e.getKey().startsWith("time_")&&e.getValue() instanceof Long)totalTime+=(Long)e.getValue();
+            if(e.getKey().startsWith("scores_"))scores++;
+        }
+        boolean hasChd=false,hasBios=false;
+        for(File g:games){ if(g.getName().toLowerCase(Locale.ROOT).endsWith(".chd"))hasChd=true;
+            if(RomCheck.isBios(base(g)))hasBios=true; }
+        Object[][] ach={
+            {"🕹 Primera moneda",games.size()>0,"Importa tu primer ZIP arcade"},
+            {"📚 Coleccionista",games.size()>=10,"Ten 10 juegos en la biblioteca"},
+            {"⏰ Una hora de sala",totalTime>=3600000,"Juega 60 minutos en total"},
+            {"👥 Duelo WiFi",prefs.getBoolean("ach_multi",false),"Juega multijugador WiFi"},
+            {"🏅 Récord anotado",scores>0,"Registra un hiscore"},
+            {"🏆 Organizador",!tourList().isEmpty(),"Crea un torneo local"},
+            {"🔍 Inspector",prefs.getBoolean("ach_verify",false),"Verifica un ROMset"},
+            {"🎬 Director",prefs.getBoolean("ach_mp4",false),"Graba un MP4 en el juego"},
+            {"💿 Disco listo",hasChd,"Importa un CHD"},
+            {"🧩 BIOS en su sitio",hasBios,"Importa una BIOS/set padre"},
+        };
+        StringBuilder sb=new StringBuilder(); int done=0;
+        for(Object[] a:ach){ boolean ok=(Boolean)a[1]; if(ok)done++;
+            sb.append(ok?"✅ ":"🔒 ").append(a[0]).append(" — ").append(a[2]).append("\n"); }
+        sheet("🏆 Logros locales · "+done+"/"+ach.length,
+            sb+"\nLogros de la app en tu teléfono; no se envían a ningún servidor.",null,null);
+    }
     void playNet(File f,String mode,String code,String ip){
         Intent i=new Intent(this,EmulatorActivity.class);
         i.putExtra("rom",f.getAbsolutePath()); i.putExtra("snes",true); // 6 botones arcade
-        if(mode!=null){ i.putExtra("net_mode",mode); i.putExtra("net_code",code);
+        i.putExtra("core",prefs.getString("core_"+base(f),"mame"));
+        if(mode!=null){ prefs.edit().putBoolean("ach_multi",true).apply(); i.putExtra("net_mode",mode); i.putExtra("net_code",code);
             if(ip!=null)i.putExtra("net_ip",ip); }
         startActivity(i);
     }
@@ -258,7 +323,7 @@ public class MainActivity extends Activity {
         sheet(base(f),null,new String[]{"▶ Jugar","👥 Multijugador WiFi (2P)",
                 fav?"Quitar favorito":"★ Favorito","🖼 Poner carátula",
                 "🌐 Buscar carátula online (solo al tocar)","🏅 Hiscores de este juego",
-                "🏆 Torneo con este juego","Exportar .sav",
+                "🏆 Torneo con este juego","🔍 Verificar ROMset/BIOS","Exportar .sav",
                 "Borrar juego (conserva estados)","Créditos y licencias"},w->{
                 if(w==0)play(f);
                 else if(w==1)multiMenu(f);
@@ -267,13 +332,14 @@ public class MainActivity extends Activity {
                 else if(w==4)coverOnline(f);
                 else if(w==5)hiscores(f);
                 else if(w==6)tournaments(f);
-                else if(w==7)exportSav(f);
-                else if(w==8)confirmDelete(f);
+                else if(w==7)verifyRom(f);
+                else if(w==8)exportSav(f);
+                else if(w==9)confirmDelete(f);
                 else credits();
             });
     }
     void settings(){
-        sheet("⚙ Ajustes","Orange Arcade v1.2.1\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
+        sheet("⚙ Ajustes","Orange Arcade v1.3\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
             "Núcleo: MAME 2003-Plus (libretro), licencia MAME no comercial: esta app es gratis y no se vende.\n"+
             "Puente libretro propio. Licencia completa dentro del APK (assets).\n\n"+
             "APK universal: arm64-v8a, armeabi-v7a, x86_64 y x86. Android 7+.\n"+
@@ -282,16 +348,20 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME con ＋ ROMs y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
-            "v1.2.1: pulido de fluidez (biblioteca con reciclado y caché de carátulas, búsqueda sin re-escanear), "+
+            "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
+            "CHD, samples y artwork importables, lightgun, volante, Tate, overlays, DIP/servicio, "+
+            "4 jugadores local con mandos, MP4 10 s, logros locales, sync ampliado y rollback WiFi. "+
+            "v1.2.1: pulido de fluidez, "+
             "controles táctiles de al menos 48dp, textos completos e insets de notch/navegación.\n"+
             "v1.2: multijugador WiFi 2P (código de sala o IP, misma red y mismo ZIP), "+
             "carátulas online solo al pedirlas, hiscores locales con exportar, torneos locales, "+
             "skins de cabina y shaders CRT/LCD/scanlines.",
             new String[]{"🎨 Skin de cabina","📺 Shader de pantalla","👥 Multijugador WiFi",
-                "🌐 Descargar carátulas faltantes (solo ahora)","🏅 Hiscores","🏆 Torneos"},w->{
+                "🌐 Descargar carátulas faltantes (solo ahora)","🏅 Hiscores","🏆 Torneos","🏆 Logros locales","☁ Sync y respaldo"},w->{
                 if(w==0)skinPicker(); else if(w==1)shaderPicker();
                 else if(w==2)multiMenu(null); else if(w==3)coverBulk();
-                else if(w==4)hiscores(null); else tournaments(null);
+                else if(w==4)hiscores(null); else if(w==5)tournaments(null);
+                else if(w==6)achievements(); else syncDialog();
             });
     }
     void credits(){
@@ -365,7 +435,7 @@ public class MainActivity extends Activity {
     }
     void writeBackup(OutputStream out) throws IOException {
         try(ZipOutputStream z=new ZipOutputStream(out)){
-            for(String dir:new String[]{"saves","states","covers"})
+            for(String dir:new String[]{"saves","states","covers","system"})
                 zipDir(z,new File(getFilesDir(),dir),dir);
             z.putNextEntry(new ZipEntry("orange-data.txt"));
             z.write(orangeData().getBytes(StandardCharsets.UTF_8)); z.closeEntry();
@@ -389,12 +459,13 @@ public class MainActivity extends Activity {
                 }
                 String name=new File(e.getName()).getName();
                 String dir=e.getName().startsWith("states/")?"states":
-                           e.getName().startsWith("covers/")?"covers":"saves";
+                           e.getName().startsWith("covers/")?"covers":
+                           e.getName().startsWith("system/")?"system":"saves";
                 // estados viven en subcarpeta por juego: conservar solo un nivel seguro
                 String[] parts=e.getName().split("/");
                 File out;
-                if(dir.equals("states")&&parts.length>=3)
-                    out=new File(getFilesDir(),"states/"+safe(parts[1])+"/"+safe(name));
+                if((dir.equals("states")||dir.equals("system"))&&parts.length>=3)
+                    out=new File(getFilesDir(),dir+"/"+safe(parts[1])+"/"+safe(name));
                 else out=new File(getFilesDir(),dir+"/"+safe(name));
                 out.getParentFile().mkdirs();
                 try(OutputStream o=new FileOutputStream(out)){
@@ -459,6 +530,13 @@ public class MainActivity extends Activity {
                 try(OutputStream o=new FileOutputStream(new File(dir,low))){copy(in,o);}
                 return 1;
             }
+            if(low.contains("sample")&&low.endsWith(".zip")){
+                File dir=new File(getFilesDir(),"system/samples"); dir.mkdirs();
+                try(OutputStream o=new FileOutputStream(new File(dir,safe(name)))){copy(in,o);} return 1; }
+            if(low.contains("artwork")&&(low.endsWith(".zip")||isImage(name))){
+                File dir=new File(getFilesDir(),"system/artwork"); dir.mkdirs();
+                try(OutputStream o=new FileOutputStream(new File(dir,safe(name)))){copy(in,o);} return 1; }
+            if(low.endsWith(".chd")){ saveRom(name,in); return 1; }
             if(low.endsWith(".zip")){ saveRom(name,in); return 1; } // set intacto
             if(isRom(name)){ saveRom(name,in); return 1; }
             if(isImage(name)){ saveCover(name,in); return 1; }
@@ -1007,7 +1085,10 @@ public class MainActivity extends Activity {
         sb.append("skin=").append(prefs.getInt("skin",0)).append("\n");
         sb.append("shader=").append(prefs.getInt("shader",0)).append("\n");
         for(Map.Entry<String,?> e:prefs.getAll().entrySet())
-            if(e.getKey().startsWith("scores_")||e.getKey().equals("tournaments"))
+            if(e.getKey().startsWith("scores_")||e.getKey().equals("tournaments")
+                ||e.getKey().startsWith("ach_")||e.getKey().startsWith("dip_")
+                ||e.getKey().startsWith("mode_")||e.getKey().startsWith("core_")
+                ||e.getKey().startsWith("fav_")||e.getKey().startsWith("cheats_"))
                 sb.append(e.getKey()).append("=")
                   .append(encF(String.valueOf(e.getValue()))).append("\n");
         return sb.toString();
@@ -1018,7 +1099,9 @@ public class MainActivity extends Activity {
             int i=line.indexOf('='); if(i<=0)continue;
             String k=line.substring(0,i), v=line.substring(i+1);
             if(k.equals("skin")||k.equals("shader"))ed.putInt(k,(int)parseLong(v));
-            else if(k.startsWith("scores_")||k.equals("tournaments"))ed.putString(k,decF(v));
+            else if(k.startsWith("fav_")||k.startsWith("ach_"))ed.putBoolean(k,Boolean.parseBoolean(decF(v)));
+            else if(k.startsWith("scores_")||k.equals("tournaments")||k.startsWith("dip_")
+                ||k.startsWith("mode_")||k.startsWith("core_")||k.startsWith("cheats_"))ed.putString(k,decF(v));
         }
         ed.apply();
     }

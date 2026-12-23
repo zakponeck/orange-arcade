@@ -8,3 +8,5 @@ Puente libretro y app: codigo propio de zakponeck, publicado en
 https://github.com/zakponeck/orange-arcade con build.sh para recompilar.
 
 No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.
+Segundo nucleo opcional FBNeo (libretro, licencia no comercial) solo si el
+APK lo trae en tu arquitectura; si no, se usa MAME y se avisa.

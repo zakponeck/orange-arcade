@@ -1,0 +1,127 @@
+package com.zakponeck.orangearcade;
+
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+
+/**
+ * Verificación de ROMsets y aviso de BIOS/sets padre faltantes.
+ *
+ * Sin humo: no hay base de datos completa de MAME en la app (sería enorme y
+ * cambia por versión). Lo que sí hace, de verdad:
+ *  - Abre el ZIP y comprueba que no esté corrupto ni vacío, cuenta archivos
+ *    y suma tamaños/CRC (lee cada entrada: si el CRC no cuadra, avisa).
+ *  - Detecta sets conocidos que necesitan BIOS o set padre (Neo Geo, PGM,
+ *    CPS-2 QSound, etc.) y avisa si ese ZIP no está junto a los juegos.
+ *  - Detecta clones conocidos cuyo padre falta (lista parcial de comunes).
+ * La BIOS no se incluye ni se descarga: la importas tú desde tus placas.
+ */
+public class RomCheck {
+    // set -> BIOS/padre requerido (nombres de set MAME 2003-Plus comunes)
+    static final Map<String,String> NEEDS = new HashMap<>();
+    static final Set<String> BIOS_SETS = new HashSet<>(Arrays.asList(
+        "neogeo","pgm","qsound","cps2","skns","decocass","playch10","vspsx",
+        "nss","megaplay","megatech","stvbios","hng64","coh1000","coh1001",
+        "coh1002","coh1002c","coh1002e","coh1002m","coh1002t","coh1002v",
+        "aristmk5","aristmk6","macsbios","maxaflex","iteagle","naomi","awbios"));
+    static {
+        String[] neogeo = {"mslug","mslug2","mslugx","mslug3","mslug4","mslug5","kof94","kof95",
+            "kof96","kof97","kof98","kof99","kof2000","kof2001","kof2002","kof2003","samsho",
+            "samsho2","samsho3","samsho4","samsho5","fatfury1","fatfury2","fatfury3","fatfursp",
+            "rbff1","rbff2","rbffspec","garou","aof","aof2","aof3","lastblad","lastbld2",
+            "pulstar","blazstar","magdrop2","magdrop3","puzzledp","bustamove","pbobbl2n",
+            "shocktro","shocktr2","nam1975","cyberlip","toppyrap","eightman","sengoku",
+            "sengoku2","sengoku3","wjammers","socbrawl","superspy","burningf","legendos",
+            "roboarmy","mutnat","ghostlop","zupapa","ganryu","nitd","s1945p","preisl2",
+            "twinspri","bangbead","jockeygp","vliner","popbounc","androdun","bstars2",
+            "supersidekicks","ssideki","ssideki2","ssideki3","ssideki4","neocup98","turfmast",
+            "viewpoin","lastsold","ironclad","crossed","crswd2bl","neobombe","panicbom",
+            "spinmast","goalx3","neodrift","overtop","ridhero","thrashrally","mosyougi",
+            "mahretsu","quizdais","quizkof","stakwin","stakwin2","flipshot","fightfev",
+            "gowcaizr","karnovr","wakuwak7","wh1","wh2","wh2j","whp","aodk","kizuna",
+            "matrim","svc","svcplus","samsh5sp","kof2002b","mslug5b","neogeo"};
+        for (String s : neogeo) if (!s.equals("neogeo")) NEEDS.put(s, "neogeo");
+        String[] pgm = {"kov","kov2","kovplus","kovsh","kovshp","orlegend","orlegnd2",
+            "ddp2","ddp3","espgal","ket","ketb","killbld","svg","theglad","puzzli2",
+            "puzzli2s","photoply","drgw2","drgw3","dwpc","cp_3in1","hm_3in1","qy_3in1",
+            "kof98pgm","jkinghm","martmast","olds","oldsplus","spectral","svgpcb"};
+        for (String s : pgm) NEEDS.put(s, "pgm");
+        String[] qsound = {"sfa","sfa2","sfa3","sfz2al","xmcota","xmvsf","mvsc","msh",
+            "mshvsf","dstlk","nwarr","vsav","vsav2","vhunt2","ddtod","ddsom","sfa3b",
+            "armwar","avsp","batcir","csclub","cybots","dimahoo","ecofghtr","gigawing",
+            "gigawing2","megaman2","mmancp2u","progear","pzloop2","ringdest","spf2t",
+            "ssf2","ssf2t","19xx","1944","1944j","batcirj","csclubj","dimahooj"};
+        // CPS-2: la QSound va dentro del set en MAME 2003-Plus; solo aviso suave
+        for (String s : qsound) NEEDS.putIfAbsent(s, "qsound*");
+        NEEDS.put("skns", null); NEEDS.put("playch10", null);
+        // clones comunes -> padre
+        String[][] clones = {{"mslug2t","mslug2"},{"kof98k","kof98"},{"kof99e","kof99"},
+            {"sf2ce","sf2"},{"sf2hf","sf2"},{"sfa2u","sfa2"},{"xmen6p","xmen"},
+            {"tmnt2","tmnt"},{"simpsons2p","simpsons"},{"ddragon2","ddragon"},
+            {"galaga84","galaga"},{"pacmanf","pacman"},{"mspacmnf","mspacman"},
+            {"dkongjr","dkong"},{"bublbobl1","bublbobl"},{"snowbro2","snowbros"},
+            {"snowbroa","snowbros"},{"cabal2","cabal"},{"gngc","gng"},{"ghoulsu","ghouls"}};
+        for (String[] c : clones) NEEDS.put(c[0], c[1]);
+    }
+
+    public static boolean isBios(String set) { return BIOS_SETS.contains(set.toLowerCase(Locale.ROOT)); }
+
+    /** BIOS/padre que falta para este set, o null si no falta nada conocido. */
+    public static String missingFor(File rom, File romsDir) {
+        String set = MainActivity.base(rom).toLowerCase(Locale.ROOT);
+        String need = NEEDS.get(set);
+        if (need == null) return null;
+        boolean soft = need.endsWith("*");
+        String req = soft ? need.substring(0, need.length() - 1) : need;
+        if (new File(romsDir, req + ".zip").isFile()) return null;
+        // QSound: en MAME 2003-Plus suele ir dentro del propio set; no bloquear
+        if (soft) return null;
+        return req;
+    }
+
+    public static class Report {
+        public boolean ok; public int files; public long bytes;
+        public String missing, detail;
+    }
+
+    /** Verifica integridad del ZIP (CRC real leyendo cada entrada). */
+    public static Report verify(File rom, File romsDir) {
+        Report r = new Report();
+        r.missing = missingFor(rom, romsDir);
+        StringBuilder sb = new StringBuilder();
+        try (ZipFile z = new ZipFile(rom)) {
+            Enumeration<? extends ZipEntry> en = z.entries();
+            byte[] buf = new byte[16384];
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                if (e.isDirectory()) continue;
+                r.files++; r.bytes += Math.max(0, e.getSize());
+                try (InputStream in = z.getInputStream(e)) {
+                    while (in.read(buf) > 0) { /* leer = comprobar CRC */ }
+                } catch (ZipException ze) {
+                    sb.append("CRC dañado en ").append(e.getName()).append("\n");
+                }
+            }
+            r.ok = r.files > 0 && sb.length() == 0;
+            if (r.files == 0) sb.append("ZIP vacío: no trae archivos de ROM.\n");
+        } catch (Exception e) {
+            r.ok = false;
+            sb.append("No se pudo abrir el ZIP: ").append(e.getMessage()).append("\n");
+        }
+        if (r.missing != null)
+            sb.append("Falta ").append(r.missing).append(".zip (BIOS/set padre) junto a los juegos. ")
+              .append("Impórtalo con ＋ ROMs; la app no incluye ni descarga BIOS.\n");
+        r.detail = sb.toString();
+        return r;
+    }
+
+    public static String summary(File rom, File romsDir) {
+        Report r = verify(rom, romsDir);
+        return (r.ok && r.missing == null ? "✓ ROMset íntegro" : "⚠ Revisa este ROMset")
+            + "\nArchivos dentro: " + r.files
+            + "\nTamaño sin comprimir: " + (r.bytes / 1024) + " KB"
+            + (r.detail.isEmpty() ? "" : "\n" + r.detail)
+            + "\nNota: verificación de integridad y BIOS/padre conocidos; "
+            + "no es la auditoría completa de MAME (esa depende de la versión del set).";
+    }
+}

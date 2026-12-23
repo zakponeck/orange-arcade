@@ -18,5 +18,11 @@ public class Native {
     public static native boolean setCheat(int index, boolean enabled, String code);
     public static native void resetCheats();
     public static native void unload();
+    public static native void setAnalog(int port,int index,int x,int y);
+    public static native void setMouse(int port,int dx,int dy,boolean left,boolean right);
+    public static native void setLightgun(int port,int x,int y,boolean trigger);
+    public static native void setControllerDevice(int port,int device);
+    public static native void setCoreOption(String key,String value);
+    public static final int DEV_JOYPAD=1,DEV_MOUSE=2,DEV_LIGHTGUN=4,DEV_ANALOG=5;
     public static final int B=0,Y=1,SELECT=2,START=3,UP=4,DOWN=5,LEFT=6,RIGHT=7,A=8,X=9,L=10,R=11;
 }
