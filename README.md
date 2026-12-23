@@ -22,6 +22,26 @@ Emulador arcade para Android de **zakponeck**
 - APK universal arm64-v8a / armeabi-v7a / x86_64 / x86, Android 7+,
   TV/tablet/foldable. Créditos en Ajustes: zakponeck.
 
+## v1.3.1
+
+- **Diseño compacto premium**: la biblioteca va arriba (barra superior
+  pequeña solo con ☰ y título, buscador a todo el ancho) y **todo el
+  menú** —importar ROMs/ZIP, carpeta, Todos/Favoritos, sync, multi WiFi,
+  torneos, hiscores, logros, cabina, ajustes, créditos— vive en una
+  **barra lateral deslizable** (☰ o deslizar desde el borde izquierdo).
+  Al abrirse **empuja y encoge la biblioteca sin tapar las portadas**;
+  se cierra con ✕, ☰, deslizando a la izquierda, con atrás o al elegir
+  una opción.
+- Botones pequeños y neutros, **sin cuadros naranjas**: superficies
+  oscuras con borde fino y el naranja solo como acento en texto.
+  Tarjetas de juego compactas con ▶ Jugar pequeño; carátulas generadas
+  oscuras. Menús del juego también compactos y neutros.
+- **El ROM/ZIP importado se ve tras importar**: la importación corre en
+  segundo plano, se limpia búsqueda/filtro, el archivo queda resaltado
+  «✓ recién importado» y la lista se desplaza hasta él (también al
+  escanear carpeta y con BIOS/padre). Aviso de BIOS faltante intacto.
+- Conserva todas las funciones de v1.3.
+
 ## v1.3
 
 - **Aviso de BIOS faltante**: si un juego necesita `neogeo.zip` (Metal Slug,

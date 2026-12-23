@@ -604,11 +604,14 @@ public class EmulatorActivity extends Activity {
             return super.onTouchEvent(ev);
         }
     }
+    int borderD(){ return Color.argb(80,Color.red(skinC[5]),Color.green(skinC[5]),Color.blue(skinC[5])); }
     GradientDrawable roundD(int color,int radius,int stroke){
         GradientDrawable g=new GradientDrawable(); g.setColor(color); g.setCornerRadius(radius);
-        if(stroke!=0)g.setStroke(3,stroke); return g;
+        // sin cuadros naranjas: el acento queda como borde fino translúcido
+        if(stroke!=0)g.setStroke(2,stroke==skinC[2]?borderD():stroke); return g;
     }
     GradientDrawable gradD(int a,int b,int radius){
+        if(a==skinC[2])return roundD(skinC[1],radius,borderD()); // botón neutro, no naranja
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{a,b});
         g.setCornerRadius(radius); return g;
     }
@@ -616,16 +619,16 @@ public class EmulatorActivity extends Activity {
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView sv=new ScrollView(this);
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+        col.setPadding((int)dp(18),(int)dp(18),(int)dp(18),(int)dp(18));
         col.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
         TextView t=new TextView(this); t.setText(title); t.setTextColor(Color.WHITE);
-        t.setTextSize(23); t.setTypeface(Typeface.DEFAULT_BOLD); col.addView(t);
+        t.setTextSize(19); t.setTypeface(Typeface.DEFAULT_BOLD); col.addView(t);
         if(msg!=null){ TextView m=new TextView(this); m.setText(msg); m.setTextColor(skinC[4]);
             m.setTextSize(15); m.setPadding(0,(int)dp(10),0,(int)dp(10)); col.addView(m); }
         if(items!=null) for(int i=0;i<items.length;i++){ final int idx=i;
             Button b=new Button(this); b.setText(items[i]); b.setAllCaps(false);
-            b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight((int)dp(54));
-            b.setTextSize(16); b.setSingleLine(false); b.setPadding((int)dp(14),(int)dp(10),(int)dp(14),(int)dp(10));
+            b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight((int)dp(46));
+            b.setTextSize(14); b.setSingleLine(false); b.setPadding((int)dp(14),(int)dp(10),(int)dp(14),(int)dp(10));
             b.setBackground(roundD(skinC[1],(int)dp(18),skinC[2]));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
             lp.setMargins(0,(int)dp(5),0,(int)dp(5)); b.setLayoutParams(lp);
@@ -633,7 +636,7 @@ public class EmulatorActivity extends Activity {
             col.addView(b); }
         Button close=new Button(this); close.setText("Cerrar · seguir jugando"); close.setAllCaps(false);
         close.setTextColor(Color.WHITE); close.setTypeface(Typeface.DEFAULT_BOLD);
-        close.setMinHeight((int)dp(54)); close.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
+        close.setMinHeight((int)dp(46)); close.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
         close.setOnClickListener(v->d.dismiss()); col.addView(close);
         sv.addView(col); d.setContentView(sv);
         if(d.getWindow()!=null){ d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -697,7 +700,7 @@ public class EmulatorActivity extends Activity {
     }
     void overlayPicker(){
         sheet("🖼 Overlay de cabina","Marco decorativo alrededor del juego. "
-            +"Artwork importado: importa con ＋ ROMs un PNG/ZIP con 'artwork' en el nombre "
+            +"Artwork importado: importa desde ☰ → Importar un PNG/ZIP con 'artwork' en el nombre "
             +"o <juego>.png en artwork; se dibuja como bezel.",
             OVERLAY_NAMES,w->{ overlay=w; saveMode(); view.invalidate(); toast(OVERLAY_NAMES[w]); });
     }
@@ -758,13 +761,13 @@ public class EmulatorActivity extends Activity {
         score.setMinHeight((int)dp(52)); score.setTextSize(16); col.addView(score);
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+        box.setPadding((int)dp(18),(int)dp(18),(int)dp(18),(int)dp(18));
         box.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
         TextView t=new TextView(this); t.setText("🏅 Puntaje · "+MainActivity.base(rom));
         t.setTextColor(Color.WHITE); t.setTextSize(21); t.setTypeface(Typeface.DEFAULT_BOLD); box.addView(t);
         box.addView(col);
         Button b=new Button(this); b.setText("Guardar"); b.setAllCaps(false);
-        b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight((int)dp(54));
+        b.setTextColor(Color.WHITE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight((int)dp(46));
         b.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
         b.setOnClickListener(v->{
             String n=name.getText().toString().trim(), sc=score.getText().toString().trim();
@@ -818,13 +821,13 @@ public class EmulatorActivity extends Activity {
         alpha.setProgress((int)(prefs.getFloat("pad_alpha",.92f)*100)); col.addView(alpha);
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+        box.setPadding((int)dp(18),(int)dp(18),(int)dp(18),(int)dp(18));
         box.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
         TextView ttl=new TextView(this); ttl.setText("🎮 Editar controles");
         ttl.setTextColor(Color.WHITE); ttl.setTextSize(21); ttl.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(ttl); box.addView(col);
         Button ok=new Button(this); ok.setText("Listo"); ok.setAllCaps(false);
-        ok.setTextColor(Color.WHITE); ok.setTypeface(Typeface.DEFAULT_BOLD); ok.setMinHeight((int)dp(54));
+        ok.setTextColor(Color.WHITE); ok.setTypeface(Typeface.DEFAULT_BOLD); ok.setMinHeight((int)dp(46));
         ok.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
         ok.setOnClickListener(v->{editMode=false;
             prefs.edit().putFloat("pad_size",Math.max(.5f,size.getProgress()/50f))
@@ -832,7 +835,7 @@ public class EmulatorActivity extends Activity {
             buildPad(); d.dismiss();});
         box.addView(ok);
         Button reset=new Button(this); reset.setText("Restablecer posiciones"); reset.setAllCaps(false);
-        reset.setTextColor(Color.WHITE); reset.setTypeface(Typeface.DEFAULT_BOLD); reset.setMinHeight((int)dp(50));
+        reset.setTextColor(Color.WHITE); reset.setTypeface(Typeface.DEFAULT_BOLD); reset.setMinHeight((int)dp(44));
         reset.setBackground(roundD(skinC[1],(int)dp(24),skinC[2]));
         reset.setOnClickListener(v->{editMode=false;
             SharedPreferences.Editor e=prefs.edit();
@@ -867,14 +870,14 @@ public class EmulatorActivity extends Activity {
                     e.setTextColor(Color.WHITE); e.setMinHeight((int)dp(52)); e.setTextSize(16);
                     Dialog dd=new Dialog(this); dd.requestWindowFeature(Window.FEATURE_NO_TITLE);
                     LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-                    box.setPadding((int)dp(22),(int)dp(22),(int)dp(22),(int)dp(22));
+                    box.setPadding((int)dp(18),(int)dp(18),(int)dp(18),(int)dp(18));
                     box.setBackground(gradD(skinC[1],skinC[0],(int)dp(28)));
                     TextView ttl=new TextView(this); ttl.setText("🧩 Nuevo cheat");
                     ttl.setTextColor(Color.WHITE); ttl.setTextSize(21);
                     ttl.setTypeface(Typeface.DEFAULT_BOLD); box.addView(ttl); box.addView(e);
                     Button add=new Button(this); add.setText("Agregar"); add.setAllCaps(false);
                     add.setTextColor(Color.WHITE); add.setTypeface(Typeface.DEFAULT_BOLD);
-                    add.setMinHeight((int)dp(54)); add.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
+                    add.setMinHeight((int)dp(46)); add.setBackground(gradD(skinC[2],skinC[3],(int)dp(26)));
                     add.setOnClickListener(v->{
                         String v2=e.getText().toString().trim();
                         if(!v2.contains("::"))v2="Cheat:: "+v2;

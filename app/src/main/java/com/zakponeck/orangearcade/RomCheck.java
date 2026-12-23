@@ -110,7 +110,7 @@ public class RomCheck {
         }
         if (r.missing != null)
             sb.append("Falta ").append(r.missing).append(".zip (BIOS/set padre) junto a los juegos. ")
-              .append("Impórtalo con ＋ ROMs; la app no incluye ni descarga BIOS.\n");
+              .append("Impórtalo desde ☰ → Importar ROMs / ZIP; la app no incluye ni descarga BIOS.\n");
         r.detail = sb.toString();
         return r;
     }
