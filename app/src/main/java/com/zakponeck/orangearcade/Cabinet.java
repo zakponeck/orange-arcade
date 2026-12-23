@@ -24,6 +24,8 @@ public class Cabinet {
     };
     public static final String[] SHADER_NAMES = {
         "Suave (sin shader)", "📺 CRT (scanlines + rejilla + viñeta)",
-        "🔲 LCD (rejilla de píxeles)", "〰 Scanlines suaves", "👾 Píxel perfecto"};
+        "🔲 LCD (rejilla de píxeles)", "〰 Scanlines suaves", "👾 Píxel perfecto",
+        "🌀 Curvatura CRT (pantalla curva)", "🟢 Fósforo verde (monocromo)",
+        "🌈 Neón (color vivo + brillo)"};
     public static int[] skin(int i) { return SKINS[Math.max(0, Math.min(SKINS.length - 1, i))]; }
 }

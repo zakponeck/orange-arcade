@@ -9,6 +9,19 @@ export PATH="$JAVA_HOME/bin:$PATH"
 ABIS="${ABIS:-arm64-v8a armeabi-v7a x86_64 x86}"
 MAME_COMMIT="a5b964d727f9079fa15f1e86d4d24fa5e245d094" # antes de #2247, que rompe la compilación
 
+# 0) Pruebas de lógica en JVM (respaldos, sets, salas): si fallan, no se compila
+if [ -d tests ] && command -v javac >/dev/null; then
+  echo "=== Pruebas de lógica (JVM) ==="
+  rm -rf "$WORK/tests"; mkdir -p "$WORK/tests/src/com/zakponeck/orangearcade"
+  cp app/src/main/java/com/zakponeck/orangearcade/Seguro.java \
+     app/src/main/java/com/zakponeck/orangearcade/Respaldo.java \
+     app/src/main/java/com/zakponeck/orangearcade/RomCheck.java \
+     app/src/main/java/com/zakponeck/orangearcade/NetPlay.java \
+     tests/ArcadeLogicTest.java "$WORK/tests/src/com/zakponeck/orangearcade/"
+  javac -encoding UTF-8 -d "$WORK/tests/out" "$WORK/tests/src/com/zakponeck/orangearcade/"*.java
+  java -cp "$WORK/tests/out" com.zakponeck.orangearcade.ArcadeLogicTest
+fi
+
 # 1) Núcleo (fuente pública, licencia en docs/LICENCIAS.md y assets)
 if [ ! -d "$WORK/mame/.git" ]; then
   git clone https://github.com/libretro/mame2003-plus-libretro.git "$WORK/mame"
@@ -21,6 +34,15 @@ cp "$WORK/mame/LICENSE.md" app/src/main/assets/LICENSE-MAME2003-Plus.txt
 sed -i 's/defined(__ARM_ARCH) && __ARM_ARCH >= 7/defined(__ARM_ARCH) \&\& __ARM_ARCH >= 99/' \
   "$WORK/mame/src/libretro-common/encodings/encoding_crc32.c" || true
 
+# REUSE_LIBS=1: reutiliza libmame/liborange ya compiladas en .build/apk/lib
+# (recompilar MAME satura una máquina compartida); sin eso, compila como siempre.
+if [ "${REUSE_LIBS:-}" = "1" ]; then
+  for ABI in $ABIS; do
+    [ -f "$WORK/apk/lib/$ABI/libmame.so" ] && [ -f "$WORK/apk/lib/$ABI/liborange.so" ] || {
+      echo "REUSE_LIBS=1 pero faltan librerías de $ABI en $WORK/apk/lib"; exit 1; }
+  done
+  echo "Reutilizando libmame/liborange existentes (sin recompilar MAME)"
+else
 rm -rf "$WORK/apk"; mkdir -p "$WORK/apk/lib"
 for ABI in $ABIS; do
   echo "=== MAME 2003-Plus $ABI ==="
@@ -47,9 +69,32 @@ for ABI in $ABIS; do
     "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$so" || true
   done
 done
+fi
 
-# FBNeo opcional: si hay libfbneo.so precompilada por ABI en .build/fbneo-libs, entra;
-# si no, la app usa MAME y avisa (FBNeo no se finge).
+# FBNeo de verdad (arm64-v8a y armeabi-v7a): núcleo libretro oficial de
+# libretro (buildbot), licencia no comercial en assets/LICENSE-FBNeo.txt.
+# Se descarga por defecto (FBNEO=0 lo salta); si ya está en .build/fbneo-libs se reutiliza.
+# En x86/x86_64 no entra (tamaño) y la app usa MAME sin ofrecer FBNeo.
+if [ "${FBNEO:-1}" = "1" ]; then
+  for ABI in arm64-v8a armeabi-v7a; do
+    if [ ! -f "$WORK/fbneo-libs/$ABI/libfbneo.so" ]; then
+      mkdir -p "$WORK/fbneo-libs/$ABI"
+      echo "Descargando FBNeo $ABI (buildbot libretro)…"
+      curl -fsSL -o "$WORK/fbneo-$ABI.zip" \
+        "https://buildbot.libretro.com/nightly/android/latest/$ABI/fbneo_libretro_android.so.zip"
+      python3 - "$WORK/fbneo-$ABI.zip" "$WORK/fbneo-libs/$ABI/libfbneo.so" <<'PYEOF'
+import zipfile,sys,shutil
+z=zipfile.ZipFile(sys.argv[1])
+name=[n for n in z.namelist() if n.endswith(".so")][0]
+with z.open(name) as src, open(sys.argv[2],"wb") as dst: shutil.copyfileobj(src,dst)
+PYEOF
+    fi
+  done
+  if [ ! -f "$WORK/fbneo-libs/LICENSE.md" ]; then
+    curl -fsSL -o "$WORK/fbneo-libs/LICENSE.md" \
+      "https://raw.githubusercontent.com/finalburnneo/FBNeo/master/src/license.txt" || true
+  fi
+fi
 for ABI in $ABIS; do
   if [ -f "$WORK/fbneo-libs/$ABI/libfbneo.so" ]; then
     cp "$WORK/fbneo-libs/$ABI/libfbneo.so" "$WORK/apk/lib/$ABI/libfbneo.so"
@@ -71,7 +116,8 @@ find app/src/main/java "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
 javac -encoding UTF-8 -source 17 -target 17 -cp "$PLATFORM" -d "$WORK/classes" @"$WORK/sources.txt"
 "$BT/d8" --lib "$PLATFORM" --min-api 24 --output "$WORK" $(find "$WORK/classes" -name '*.class')
 
-# 3) Empaquetar (resources.arsc y .so sin comprimir), alinear y firmar
+# 3) Empaquetar (resources.arsc sin comprimir; .so comprimidas y extraídas
+#    al instalar con extractNativeLibs=true), alinear y firmar
 cp "$WORK/unsigned.apk" "$WORK/orange.apk"
 (cd "$WORK" && zip -q orange.apk classes.dex && zip -q -r orange.apk apk/lib)
 python3 - "$WORK" <<'PY'
@@ -80,8 +126,9 @@ os.chdir(sys.argv[1])
 src=zipfile.ZipFile('orange.apk'); out=zipfile.ZipFile('orange2.apk','w',zipfile.ZIP_DEFLATED)
 for item in src.infolist():
     name=item.filename[4:] if item.filename.startswith('apk/') else item.filename
-    comp=zipfile.ZIP_STORED if name.endswith('.so') or name=='resources.arsc' else zipfile.ZIP_DEFLATED
-    out.writestr(zipfile.ZipInfo(name),src.read(item.filename),compress_type=comp)
+    comp=zipfile.ZIP_STORED if name=='resources.arsc' else zipfile.ZIP_DEFLATED
+    lvl=9 if name.endswith('.so') else 6
+    out.writestr(zipfile.ZipInfo(name),src.read(item.filename),compress_type=comp,compresslevel=lvl)
 out.close(); src.close(); shutil.move('orange2.apk','orange.apk')
 PY
 "$BT/zipalign" -f -p 4 "$WORK/orange.apk" "$WORK/orange-aligned.apk"

@@ -31,8 +31,8 @@ public class NetPlay {
         default void assignedPlayer(int player){}
     }
     public static final int UDP_PORT=47777, DISCOVERY_PORT=47778, TCP_PORT=47779;
-    public static final int PROTOCOL=2;
-    public static final String APP_VERSION="1.4.0";
+    public static final int PROTOCOL=3; // 3: salas con nombre y contraseña
+    public static final String APP_VERSION="1.5.0"; // informativa en invitaciones; compatibilidad = PROTOCOL
 
     static class Peer{
         int player; InetAddress addr; int udpPort=UDP_PORT;
@@ -42,6 +42,23 @@ public class NetPlay {
     }
 
     final Host host; final boolean isHost; final String code, game;
+    String roomName="", roomPassHash=""; // nombre visible y hash de contraseña (nunca en claro por red)
+    public void setRoom(String name,String password){
+        roomName=name==null?"":name.replace("|"," ").trim();
+        if(roomName.length()>32)roomName=roomName.substring(0,32);
+        roomPassHash=hashPass(code,password);
+    }
+    public boolean locked(){ return !roomPassHash.isEmpty(); }
+    static String hashPass(String code,String password){
+        if(password==null||password.isEmpty())return "";
+        try{
+            byte[] d=java.security.MessageDigest.getInstance("SHA-256")
+                .digest((code+"|orange|"+password).getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb=new StringBuilder();
+            for(byte b:d)sb.append(String.format(Locale.ROOT,"%02x",b));
+            return sb.toString();
+        }catch(Exception e){ return ""; }
+    }
     volatile int capacity, localPlayer;
     volatile boolean alive=true, peerSeen=false;
     volatile long lastPeer=0, pingMs=-1;
@@ -78,7 +95,9 @@ public class NetPlay {
         return fallback;
     }
     public String inviteText(){
-        return "👥 Orange Arcade · Multijugador\nJuego: "+game+"\nCódigo de sala: "+code
+        return "👥 Orange Arcade · Multijugador"
+            +(roomName.isEmpty()?"":"\nSala: "+roomName+(locked()?" 🔒 (pide la contraseña al anfitrión)":""))
+            +"\nJuego: "+game+"\nCódigo de sala: "+code
             +"\nIP del anfitrión: "+localIp()+"\nJugadores: hasta "+capacity
             +"\nEn Orange Arcade: ☰ → Multijugador WiFi → Buscar salas cercanas o Unirme con código."
             +"\nMisma WiFi o misma VPN, mismo ZIP y misma versión ("+APP_VERSION+"). Sin servidor central.";
@@ -120,7 +139,7 @@ public class NetPlay {
                         Socket s=new Socket(); s.connect(new InetSocketAddress(h.addr,TCP_PORT),4000);
                         s.setTcpNoDelay(true); s.setSoTimeout(12000);
                         synchronized(h){h.tcp=s;h.out=new BufferedOutputStream(s.getOutputStream());}
-                        tcpWrite(h,'H',code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId);
+                        tcpWrite(h,'H',code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId+"|"+roomPassHash);
                         new Thread(()->tcpSendLoop(h,gen)).start();
                         DataInputStream in=new DataInputStream(new BufferedInputStream(s.getInputStream()));
                         while(alive&&gen==tcpGeneration){
@@ -177,7 +196,7 @@ public class NetPlay {
         while(alive){
             Peer h=peers.get(0);
             if(h!=null&&(!peerSeen||System.currentTimeMillis()-h.last>4000))
-                sendTextTo("H"+code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId+"|"+clientId,h.addr,UDP_PORT);
+                sendTextTo("H"+code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId+"|"+roomPassHash,h.addr,UDP_PORT);
             sleep(900);
         }
     }
@@ -186,8 +205,9 @@ public class NetPlay {
             DatagramSocket bs=new DatagramSocket(); bs.setBroadcast(true);
             InetAddress all=InetAddress.getByName("255.255.255.255");
             while(alive){
-                String msg="ORANGE2|"+code+"|"+game+"|"+UDP_PORT+"|"+capacity+"|"
-                    +Integer.bitCount(rosterOccupied)+"|"+APP_VERSION;
+                String msg="ORANGE3|"+code+"|"+game+"|"+UDP_PORT+"|"+capacity+"|"
+                    +Integer.bitCount(rosterOccupied)+"|"+APP_VERSION+"|"+roomName
+                    +"|"+(locked()?"1":"0");
                 byte[] b=msg.getBytes(StandardCharsets.UTF_8);
                 try{bs.send(new DatagramPacket(b,b.length,all,DISCOVERY_PORT));}catch(Exception ignored){}
                 sleep(1000);
@@ -218,6 +238,10 @@ public class NetPlay {
         if(!parts[1].equals(game))return "el anfitrión juega "+game+", abre ese mismo juego";
         if(parts.length>=3){
             try{if(Integer.parseInt(parts[2])!=PROTOCOL)return "versión distinta: actualiza Orange Arcade en ambos teléfonos";}catch(Exception ignored){}
+        }
+        if(locked()){
+            String given=parts.length>5?parts[5]:"";
+            if(!roomPassHash.equals(given))return "contraseña de sala incorrecta 🔒";
         }
         return null;
     }
@@ -509,7 +533,9 @@ public class NetPlay {
     static void sleep(long ms){try{Thread.sleep(ms);}catch(Exception ignored){}}
 
     public String statusLine(){
-        StringBuilder sb=new StringBuilder("👥 Sala ").append(code)
+        StringBuilder sb=new StringBuilder("👥 Sala ")
+            .append(roomName.isEmpty()?code:roomName+" ("+code+")")
+            .append(locked()?" 🔒":"")
             .append(" · Tú P").append(localPlayer+1).append(" · ");
         for(int i=0;i<capacity;i++){
             if(i>0)sb.append("  ");
@@ -528,7 +554,8 @@ public class NetPlay {
     }
     public String playersLine(){
         StringBuilder sb=new StringBuilder();
-        sb.append("Sala ").append(code).append(" · ").append(game)
+        sb.append("Sala ").append(roomName.isEmpty()?code:roomName+" ("+code+")")
+          .append(locked()?" 🔒 con contraseña":"").append(" · ").append(game)
           .append("\nCapacidad: ").append(capacity).append(" jugadores · Tú eres P")
           .append(localPlayer+1).append(isHost?" (anfitrión)":" (invitado)");
         for(int i=0;i<capacity;i++){
@@ -556,7 +583,7 @@ public class NetPlay {
         for(Peer p:peers.values())try{if(p.tcp!=null)p.tcp.close();}catch(Exception ignored){}
     }
 
-    /** Salas cercanas: lista de {ip,código,juego,capacidad,ocupados,versión}. */
+    /** Salas cercanas: {ip,código,juego,capacidad,ocupados,versión,nombre,conContraseña}. */
     public static List<String[]> discoverRooms(int timeoutMs){
         Map<String,String[]> found=new LinkedHashMap<>();
         DatagramSocket s=null;
@@ -571,10 +598,11 @@ public class NetPlay {
                     DatagramPacket p=new DatagramPacket(buf,buf.length);s.receive(p);
                     String msg=new String(p.getData(),0,p.getLength(),StandardCharsets.UTF_8);
                     String[] parts=msg.split("\\|",-1);
-                    if(parts.length>=3&&(parts[0].equals("ORANGE2")||parts[0].equals("ORANGE1"))){
+                    if(parts.length>=3&&(parts[0].equals("ORANGE3")||parts[0].equals("ORANGE2")||parts[0].equals("ORANGE1"))){
                         String[] room={p.getAddress().getHostAddress(),parts[1],parts[2],
                             parts.length>4?parts[4]:"2",parts.length>5?parts[5]:"1",
-                            parts.length>6?parts[6]:"anterior"};
+                            parts.length>6?parts[6]:"anterior",
+                            parts.length>7?parts[7]:"",parts.length>8?parts[8]:"0"};
                         found.put(room[0]+"|"+room[1],room);
                     }
                 }catch(SocketTimeoutException ignored){}

@@ -20,7 +20,43 @@ Emulador arcade para Android de **zakponeck**
   juego; hiscores automáticos.
 - Sync por respaldo ZIP y WebDAV (estados, saves, carátulas).
 - APK universal arm64-v8a / armeabi-v7a / x86_64 / x86, Android 7+,
-  TV/tablet/foldable. Créditos en Ajustes: zakponeck.
+  TV/tablet/foldable. Créditos en Ajustes: zakponeck
+  (vargvikernes05@gmail.com).
+
+## v1.5.0
+
+- **↻ Autoguardado y Continuar**: al salir o pausar guarda el estado solo y
+  al abrir el juego continúa donde lo dejaste; en la barra lateral,
+  «↻ Continuar: <juego>». Se apaga en el menú del juego; no se usa en
+  multijugador.
+- **🎮 Perfiles de controles por juego**: global o solo para ese juego
+  (menú del juego y mantén pulsado en biblioteca); al activarlo parte de
+  tus posiciones globales.
+- **🧩 BIOS y sets que faltan** (barra lateral): qué BIOS/padre y ZIP de
+  CHD faltan y para qué juegos, samples/artwork importados o no, y tocar
+  una línea importa ahí mismo. Sin ROMs/BIOS incluidos ni descargados.
+- **🧠 FBNeo incluido de verdad** en arm64-v8a y armeabi-v7a (núcleo
+  libretro oficial, licencia no comercial en el APK); se elige por juego
+  en ☰ → Núcleo. En x86/x86_64 no entra por tamaño y se usa MAME, sin
+  ofrecerlo. Las librerías van comprimidas en el APK y se extraen al
+  instalar, así el APK baja de tamaño pese a traer dos núcleos.
+- **📺 Filtros nuevos**: curvatura CRT (pantalla curva), fósforo verde
+  monocromo y neón (color vivo + brillo), además de CRT/LCD/scanlines/
+  píxel perfecto. **Marcos**: neón doble y carbono con tornillos, además
+  de neón/madera/carbono y artwork importado.
+- **🏅 RA local**: progreso por juego estilo RetroAchievements pero local
+  y no oficial (sin cuenta ni servidor), con barra, hitos y compartir
+  como texto. Barra lateral y menú de cada juego.
+- **👥 Salas con nombre y contraseña**: al crear sala puedes ponerle
+  nombre (visible al buscar cercanas) y contraseña 🔒; quien entra la
+  escribe. La contraseña viaja como hash, nunca en claro, y no va en la
+  invitación. Protocolo 3: todos con la misma versión.
+- **Pulido**: arranque y biblioteca fluidos (escaneo en segundo plano y
+  cachés), todos los blancos táctiles ≥48dp, insets en barra lateral,
+  diálogos propios, versión mostrada siempre al día y sin opciones
+  muertas. Tests JVM de lógica/respaldos/salas en CI y archivos grandes
+  divididos (SyncRespaldo, Seguro, Respaldo) sin cambiar comportamiento.
+- Conserva v1.4.1 (Android 7) y v1.4.0 (multijugador 2-4P).
 
 ## v1.3.1
 
@@ -73,8 +109,8 @@ Emulador arcade para Android de **zakponeck**
   predicción y re-simulación local (no es GGPO ni hay servidor central).
   Misma WiFi o misma VPN; internet directo exige UDP 47777 + TCP 47779
   reenviados y CGNAT puede bloquearlo. Mismo ZIP y misma versión en todos.
-- **FBNeo** como segundo núcleo opcional por juego solo si el APK lo trae en
-  esa arquitectura; si no, usa MAME y avisa. Licencia FBNeo no comercial.
+- **FBNeo** incluido en arm64/ARM como segundo núcleo por juego (v1.5.0);
+  en x86/x86_64 se usa MAME. Licencia FBNeo no comercial.
 
 ## v1.2.1
 
@@ -104,7 +140,9 @@ Emulador arcade para Android de **zakponeck**
 
 ## Compilar
 
-`./build.sh` con JDK 17, SDK 35 y NDK r26, o GitHub Actions
+`./build.sh` con JDK 17, SDK 35 y NDK r26 (`FBNEO=1` descarga FBNeo de
+libretro; `REUSE_LIBS=1` reutiliza libmame/liborange ya compiladas),
+o GitHub Actions
 (`.github/workflows/build.yml`): compila, firma con los secretos
 `ORANGE_KEYSTORE_BASE64` / `ORANGE_KEYSTORE_PASSWORD` y publica el APK
 en GitHub Releases al etiquetar `v*`.
