@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     List<File> games=new ArrayList<>(), shown=new ArrayList<>();
     String filter="Todos"; File coverTarget;
     EditText search; ListView list; TextView status; SharedPreferences prefs;
-    BaseAdapter adapter; final Map<String,Bitmap> coverCache=new HashMap<>();
+    BaseAdapter adapter; GradientDrawable rowBg,rowBgHi,playBg; final Map<String,Bitmap> coverCache=new LinkedHashMap<String,Bitmap>(64,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,Bitmap> e){return size()>48;}};
     FrameLayout frame; LinearLayout content, drawer, drawerCol;
     boolean drawerOpen; int drawerW; ValueAnimator drawerAnim;
     String highlightName; final List<String> importedNames=new ArrayList<>();
@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
         dClose.setOnClickListener(v->setDrawer(false,true));
         dHead.addView(dClose,new LinearLayout.LayoutParams(dp(38),dp(38)));
         drawerCol.addView(dHead);
-        TextView dSub=new TextView(this); dSub.setText("zakponeck · v1.3.1");
+        TextView dSub=new TextView(this); dSub.setText("zakponeck · v1.3.2");
         dSub.setTextColor(MUTED); dSub.setTextSize(12); dSub.setPadding(0,dp(2),0,dp(6));
         drawerCol.addView(dSub);
         drawerSection("BIBLIOTECA");
@@ -298,11 +298,14 @@ public class MainActivity extends Activity {
         boolean hiVisible=false;
         if(highlightName!=null) for(File f:shown)
             if(f.getName().equalsIgnoreCase(highlightName))hiVisible=true;
+        Intent bi=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int bat=bi==null?-1:Math.round(100f*bi.getIntExtra(BatteryManager.EXTRA_LEVEL,-1)/Math.max(1,bi.getIntExtra(BatteryManager.EXTRA_SCALE,100)));
+        String batTxt=bat<0?"":(" · 🔋 "+bat+"%"+(bat<=15?" (batería baja)":""));
         status.setText(shown.isEmpty()
             ?(games.isEmpty()?"Sin juegos todavía · abre ☰ → Importar ROMs / ZIP"
                              :"Ningún juego coincide con la búsqueda o el filtro")
             :(hiVisible?"✓ Recién importado: "+highlightName+" · ":"")
-             +shown.size()+" juegos · "+filter+" · toca para jugar, mantén para opciones");
+             +shown.size()+" juegos · "+filter+batTxt+" · toca para jugar, mantén para opciones");
         if(adapter!=null)adapter.notifyDataSetChanged();
     }
     BaseAdapter makeAdapter(){
@@ -334,7 +337,7 @@ public class MainActivity extends Activity {
                     play=new Button(MainActivity.this); play.setText("▶ Jugar"); play.setAllCaps(false);
                     play.setTextColor(ORANGE); play.setTypeface(Typeface.DEFAULT_BOLD);
                     play.setTextSize(13); play.setPadding(dp(12),0,dp(12),0);
-                    play.setBackground(round(surfaceHi(),dp(19),border()));
+                    if(playBg==null)playBg=round(surfaceHi(),dp(19),border()); play.setBackground(playBg);
                     row.addView(play,new LinearLayout.LayoutParams(-2,dp(38)));
                     row.setTag(new Object[]{img,name,meta,play});
                     v=row;
@@ -344,7 +347,7 @@ public class MainActivity extends Activity {
                     img=(ImageView)h[0]; name=(TextView)h[1]; meta=(TextView)h[2]; play=(Button)h[3];
                 }
                 boolean hi=highlightName!=null&&f.getName().equalsIgnoreCase(highlightName);
-                row.setBackground(round(hi?surfaceHi():surface(),dp(16),hi?accentSoft():border()));
+                if(rowBg==null){rowBg=round(surface(),dp(16),border());rowBgHi=round(surfaceHi(),dp(16),accentSoft());} row.setBackground(hi?rowBgHi:rowBg);
                 img.setImageBitmap(cover(f)); img.setContentDescription("Carátula de "+base(f));
                 name.setText((prefs.getBoolean("fav_"+f.getName(),false)?"★ ":"")+base(f));
                 long mins=prefs.getLong("time_"+f.getName(),0)/60000;
@@ -516,7 +519,7 @@ public class MainActivity extends Activity {
             });
     }
     void settings(){
-        sheet("⚙ Ajustes","Orange Arcade v1.3.1\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
+        sheet("⚙ Ajustes","Orange Arcade v1.3.2\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
             "Núcleo: MAME 2003-Plus (libretro), licencia MAME no comercial: esta app es gratis y no se vende.\n"+
             "Puente libretro propio. Licencia completa dentro del APK (assets).\n\n"+
             "APK universal: arm64-v8a, armeabi-v7a, x86_64 y x86. Android 7+.\n"+
@@ -525,7 +528,7 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME desde ☰ → Importar y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
-            "v1.3.1: diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
+            "v1.3.2: pulido — biblioteca más fluida (caché de carátulas acotada y fondos reutilizados), COIN/START más grandes y visibles, batería en la biblioteca con aviso si está baja, insets y sidebar conservados. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
             "botones pequeños sin cuadros naranjas y el ZIP importado se muestra resaltado en la biblioteca. "+
             "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
             "CHD, samples y artwork importables, lightgun, volante, Tate, overlays, DIP/servicio, "+

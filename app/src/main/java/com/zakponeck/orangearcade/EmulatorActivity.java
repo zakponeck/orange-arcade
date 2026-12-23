@@ -49,8 +49,8 @@ public class EmulatorActivity extends Activity {
             new Def("D-PAD",-3,.145f,.72f,142,142,2,ORANGE),
             new Def("B",Native.B,snes?.74f:.73f,.81f,68,68,0,snes?YELLOW:RED),
             new Def("A",Native.A,.885f,.665f,68,68,0,RED),
-            new Def("COIN",Native.SELECT,.405f,.925f,96,48,1,GREY),
-            new Def("START",Native.START,.575f,.925f,96,48,1,GREY),
+            new Def("COIN",Native.SELECT,.40f,.915f,108,54,1,YELLOW),
+            new Def("START",Native.START,.60f,.915f,108,54,1,GREEN),
             new Def("☰",-1,.94f,.075f,52,52,3,ORANGE),
             new Def("↶",-2,.06f,.075f,52,52,3,ORANGE)));
         if(snes){ d.add(new Def("Y",Native.Y,.595f,.665f,60,60,0,GREEN));
@@ -89,7 +89,7 @@ public class EmulatorActivity extends Activity {
         artworkBmp=Extra.artwork(getFilesDir(),MainActivity.base(rom));
         shader=prefs.getInt("shader",0); skinC=Cabinet.skin(prefs.getInt("skin",0));
         smooth=shader!=4;
-        root=new FrameLayout(this); root.setBackgroundColor(Color.BLACK);
+        root=new FrameLayout(this); root.setBackgroundColor(Color.BLACK); root.setKeepScreenOn(true);
         // Insets: notch y navegación no tapan controles ni la píldora de red
         root.setOnApplyWindowInsetsListener((v,ins)->{
             insetL=ins.getSystemWindowInsetLeft(); insetT=ins.getSystemWindowInsetTop();
