@@ -164,22 +164,18 @@ public class EmulatorActivity extends Activity {
     boolean loadCore(){
         File sys=new File(getFilesDir(),"roms"); sys.mkdirs();
         File cheat=new File(getFilesDir(),"system/cheat.dat");
-        if(cheat.isFile()) try{ java.nio.file.Files.copy(cheat.toPath(),
-            new File(sys,"cheat.dat").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        if(cheat.isFile()) try{ MainActivity.copyFile(cheat,new File(sys,"cheat.dat"));
             File sub=new File(sys,"mame2003-plus"); sub.mkdirs();
-            java.nio.file.Files.copy(cheat.toPath(),new File(sub,"cheat.dat").toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            MainActivity.copyFile(cheat,new File(sub,"cheat.dat"));
         }catch(Exception ignored){}
         // samples/artwork importados: copiar a donde el núcleo los busca
         try{ for(String d:new String[]{"samples","artwork"}){
             File src=new File(getFilesDir(),"system/"+d), dst=new File(sys,d); dst.mkdirs();
             File[] fs=src.listFiles(); if(fs!=null) for(File f:fs) if(f.isFile())
-                java.nio.file.Files.copy(f.toPath(),new File(dst,f.getName()).toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                MainActivity.copyFile(f,new File(dst,f.getName()));
             File sub=new File(sys,"mame2003-plus/"+d); sub.mkdirs();
             if(fs!=null) for(File f:fs) if(f.isFile())
-                java.nio.file.Files.copy(f.toPath(),new File(sub,f.getName()).toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                MainActivity.copyFile(f,new File(sub,f.getName()));
         } }catch(Exception ignored){}
         File save=new File(getFilesDir(),"saves"); save.mkdirs();
         String lib=getApplicationInfo().nativeLibraryDir+"/libmame.so";

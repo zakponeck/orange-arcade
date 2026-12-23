@@ -1,0 +1,59 @@
+name: Compilar Orange Arcade
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Instalar NDK y SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+      - name: Restaurar llave de firma
+        env:
+          ORANGE_KEYSTORE_BASE64: ${{ secrets.ORANGE_KEYSTORE_BASE64 }}
+          ORANGE_KEYSTORE_PASSWORD: ${{ secrets.ORANGE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$ORANGE_KEYSTORE_BASE64" ] && [ -n "$ORANGE_KEYSTORE_PASSWORD" ]; then
+            echo "$ORANGE_KEYSTORE_BASE64" | base64 -d > /tmp/orange.p12
+            echo "ORANGE_KEYSTORE=/tmp/orange.p12" >> $GITHUB_ENV
+          else
+            echo "::warning::Sin secretos de firma: APK firmado con llave temporal, solo para verificar que compila (no es el APK instalable de siempre)."
+            keytool -genkeypair -keystore /tmp/orange.p12 -storetype PKCS12 -alias temp -keyalg RSA -keysize 2048 -validity 2 -storepass temporal123 -keypass temporal123 -dname "CN=temporal"
+            echo "ORANGE_KEYSTORE=/tmp/orange.p12" >> $GITHUB_ENV
+            echo "ORANGE_KEYSTORE_PASSWORD=temporal123" >> $GITHUB_ENV
+          fi
+      - name: Compilar APK (MAME 2003-Plus)
+        env:
+          ORANGE_KEYSTORE_PASSWORD_SECRET: ${{ secrets.ORANGE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$ORANGE_KEYSTORE_PASSWORD_SECRET" ]; then export ORANGE_KEYSTORE_PASSWORD="$ORANGE_KEYSTORE_PASSWORD_SECRET"; fi
+          ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orange-arcade-apk
+          path: Orange-Arcade-v*.apk
+      - name: Publicar en GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v') && env.ORANGE_KEYSTORE_PASSWORD != 'temporal123'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Orange-Arcade-v*.apk \
+            --title "Orange Arcade $GITHUB_REF_NAME" \
+            --notes "Orange Arcade v1.3.1: diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo) con carpeta/sync/multi/torneos/hiscores/logros/cabina/ajustes, botones pequeños sin cuadros naranjas, y el ROM/ZIP importado se muestra resaltado en la biblioteca tras importar. Conserva v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset, CHD, samples/artwork, lightgun, volante, Tate, overlays, DIP/servicio, 4P local, MP4, logros, sync ampliado, rollback WiFi, multijugador WiFi 2P, carátulas online al pedir, hiscores y torneos. MAME 2003-Plus (licencia no comercial, app gratis). Créditos zakponeck (vargvikernes05@gmail.com). Sin juegos, ROMs ni BIOS." \
+          || gh release upload "$GITHUB_REF_NAME" Orange-Arcade-v*.apk --clobber

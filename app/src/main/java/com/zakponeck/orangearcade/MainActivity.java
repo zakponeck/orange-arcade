@@ -657,7 +657,15 @@ public class MainActivity extends Activity {
             }
         }
     }
-    static String safe(String s){ return s.replaceAll("[^A-Za-z0-9._ -]","_"); }
+    /** Nombre seguro: sin separadores y nunca "." ni ".." (evita salirse de la carpeta). */
+    static String safe(String s){
+        String r=s.replaceAll("[^A-Za-z0-9._ -]","_");
+        return r.matches("\\.*")?"_"+r:r;
+    }
+    /** Copia de archivo compatible con Android 7 (java.nio.file es API 26). */
+    static void copyFile(File from,File to) throws IOException {
+        try(InputStream in=new FileInputStream(from); OutputStream o=new FileOutputStream(to)){ copy(in,o); }
+    }
     static void copy(InputStream in,OutputStream out) throws IOException {
         byte[] b=new byte[8192]; int n; while((n=in.read(b))>0)out.write(b,0,n);
     }
