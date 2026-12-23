@@ -23,6 +23,19 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.5.1
+
+- **↺ Reiniciar juego visible**: arriba del menú en juego (☰), justo tras
+  Guardar/Cargar estado — antes estaba enterrado como «🔄 Reiniciar» y
+  reiniciaba sin preguntar. Ahora pide confirmación: se conservan los
+  estados guardados, los hiscores y la NVRAM/configuración de la placa;
+  se pierde el progreso actual no guardado y el rewind. Reinicia el
+  núcleo sin salir de la partida y suelta todas las entradas.
+- **Multijugador**: solo el anfitrión puede reiniciar (al hacerlo, todos
+  se resincronizan con el juego reiniciado); el invitado ve el aviso y
+  puede resincronizar, sin desincronizar la sala.
+- Conserva todo lo de v1.5.0.
+
 ## v1.5.0
 
 - **↻ Autoguardado y Continuar**: al salir o pausar guarda el estado solo y

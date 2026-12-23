@@ -742,10 +742,11 @@ public class EmulatorActivity extends Activity {
     }
     void menu(){
         List<String> items=new ArrayList<>(Arrays.asList(
-            "💾 Guardar estado","📂 Cargar estado","↶ Rewind (30 s)","🎮 Editar controles",
+            "💾 Guardar estado","📂 Cargar estado","↺ Reiniciar juego","↶ Rewind (30 s)",
+            "🎮 Editar controles",
             "🧩 Cheats","⏩ Velocidad: "+speed+"x",muted?"🔊 Activar sonido":"🔇 Silenciar",
             "📺 Shader: "+Cabinet.SHADER_NAMES[shader],"🎨 Skin: "+Cabinet.SKIN_NAMES[prefs.getInt("skin",0)],
-            "🏅 Registrar puntaje","📷 Captura","🎬 Grabar MP4 10 s","🔄 Reiniciar",
+            "🏅 Registrar puntaje","📷 Captura","🎬 Grabar MP4 10 s",
             MODE_NAMES[controlMode],TATE_NAMES[tate],OVERLAY_NAMES[overlay],
             "🕹 DIP switches y servicio",
             "👥 4 jugadores local (mandos)",
@@ -789,13 +790,62 @@ public class EmulatorActivity extends Activity {
                 "Conecta hasta 4 mandos Bluetooth/USB: cada mando nuevo entra como P1, P2, P3 y P4 "
                 +"(COIN=Select, START=Start en cada mando). La pantalla táctil es P1. "
                 +"El juego debe soportar 4 jugadores (ej. TMNT, Simpsons, X-Men).",null,null);
-            else if(it.startsWith("🔄"))synchronized(LOCK){Native.reset();}
+            else if(it.startsWith("↺"))confirmarReinicio();
             else if(it.startsWith("👥 Jugadores"))sheet("👥 Jugadores y conexión",
                 net==null?"":net.playersLine(),null,null);
             else if(it.startsWith("📤"))shareInvite();
             else if(it.startsWith("👥 Resincronizar")){ if(net!=null)net.requestResync(); toast("Resincronizando…"); }
             else finish();
         });
+    }
+    /** ↺ Reiniciar juego (arriba del menú, tras guardar/cargar): siempre con
+        confirmación. En multijugador solo el anfitrión reinicia; el invitado
+        no toca su núcleo (se desincronizaría) y solo puede resincronizar. */
+    void confirmarReinicio(){
+        if(net!=null&&!"host".equals(netMode)){
+            sheet("↺ Reiniciar juego",
+                "Estás en una sala multijugador como invitado: solo el anfitrión "
+                +"puede reiniciar el juego, para que todos sigan sincronizados. "
+                +"Pídele que lo reinicie desde su menú ☰.\n\n"
+                +"Si tu pantalla se desincronizó de la suya, resincroniza aquí:",
+                new String[]{"👥 Resincronizar con el anfitrión"},
+                w->{ if(net!=null)net.requestResync(); toast("Resincronizando…"); });
+            return;
+        }
+        sheet("↺ Reiniciar juego",
+            "El juego vuelve a empezar desde el principio, sin salir de la partida.\n\n"
+            +"✓ Se conservan: tus estados guardados, los hiscores y la "
+            +"NVRAM/configuración de la placa.\n"
+            +"✕ Se pierde: el progreso actual no guardado y el rewind."
+            +(net==null?"":"\n\n👥 Eres el anfitrión: al reiniciar, todos los "
+                +"jugadores se resincronizan con el juego reiniciado."),
+            new String[]{"↺ Sí, reiniciar juego"},w->reiniciarJuego());
+    }
+    void reiniciarJuego(){
+        saveRam(); // persiste NVRAM/hiscores a disco antes de reiniciar; no se borra nada
+        synchronized(LOCK){
+            pendingState=null; rollbackTo=-1;
+            rewind.clear();
+            synchronized(stateRing){ stateRing.clear(); }
+            localHist.clear(); remoteHist.clear(); appliedRemote.clear();
+            // soltar todas las entradas (táctil, mandos, pistola, volante y red);
+            // las máscaras remotas se reenvían solas cada 33 ms y se reaplican
+            localMask=0; gunDown=false; wheelX=0;
+            for(int port=0;port<4;port++){
+                for(int id=0;id<16;id++)Native.setButtonPort(port,id,false);
+                Native.setAnalog(port,0,0,0); Native.setAnalog(port,1,0,0);
+                Native.setMouse(port,0,0,false,false);
+                Native.setLightgun(port,0,0,false);
+                remoteMaskState[port]=0; lastRemoteMask[port]=0;
+            }
+            Native.reset(); // reinicia el núcleo sin cerrar la partida
+        }
+        for(PadView pv:pad.values()){ pv.pressed=false;
+            java.util.Arrays.fill(pv.dirs,false); pv.invalidate(); }
+        view.invalidate();
+        if(net!=null)net.requestResync(); // anfitrión: manda el estado reiniciado a todos
+        toast(net==null?"↺ Juego reiniciado"
+                        :"↺ Juego reiniciado · resincronizando a todos…");
     }
     void modePicker(){
         sheet("🎮 Modo de control","Lightgun: toca la pantalla para apuntar/disparar (juegos de pistola). "
