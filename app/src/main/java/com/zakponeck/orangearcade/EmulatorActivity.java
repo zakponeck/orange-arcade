@@ -373,7 +373,11 @@ public class EmulatorActivity extends Activity {
         .putFloat(key()+"_x_"+d.name,t[0]).putFloat(key()+"_y_"+d.name,t[1])
         .putFloat(key()+"_s_"+d.name,t[2]).apply(); }
     void vibrate(){ Vibrator v=(Vibrator)getSystemService(VIBRATOR_SERVICE);
-        if(v!=null)v.vibrate(VibrationEffect.createOneShot(15,VibrationEffect.DEFAULT_AMPLITUDE)); }
+        if(v==null)return;
+        // VibrationEffect es API 26; en Android 7 se usa la vibración clásica.
+        if(Build.VERSION.SDK_INT>=26)
+            v.vibrate(VibrationEffect.createOneShot(15,VibrationEffect.DEFAULT_AMPLITUDE));
+        else v.vibrate(15); }
 
     void rollbackStep(){
         int target=rollbackTo; if(target<0)return; rollbackTo=-1;
@@ -921,7 +925,10 @@ public class EmulatorActivity extends Activity {
             });
     }
     void saveCheats(List<String> list){
-        prefs.edit().putString("cheats_"+rom.getName(),String.join("\n",list)).apply();
+        // String.join es API 26; unión manual compatible con Android 7.
+        StringBuilder sb=new StringBuilder();
+        for(String c:list){ if(sb.length()>0)sb.append('\n'); sb.append(c); }
+        prefs.edit().putString("cheats_"+rom.getName(),sb.toString()).apply();
         synchronized(LOCK){applyCheats();}
     }
     void screenshot(){
