@@ -21,7 +21,7 @@ public class EmulatorActivity extends Activity {
     final Map<String,PadView> pad=new LinkedHashMap<>();
     final Deque<byte[]> rewind=new ArrayDeque<>();
     int frameCount; AudioTrack audio; Thread gameThread;
-    NetPlay net; String netMode, netCode, netIp; int localPort=0, localMask=0, remoteMaskState=0;
+    NetPlay net; String netMode, netCode, netIp; int localPort=0, localMask=0; final int[] remoteMaskState=new int[4]; int netPlayers=4;
     volatile byte[] pendingState; TextView netStatus; int shader=0; int[] skinC;
     int insetL,insetT,insetR,insetB;
     int controlMode=0,tate=0,overlay=0; String coreName="mame";
@@ -34,7 +34,7 @@ public class EmulatorActivity extends Activity {
     // Rollback: delay de entrada + predicción + anillo de estados
     volatile int netFrame=0; final Map<Integer,Integer> localHist=new HashMap<>(),remoteHist=new HashMap<>(),appliedRemote=new HashMap<>();
     final TreeMap<Integer,byte[]> stateRing=new TreeMap<>();
-    volatile int rollbackTo=-1; int lastRemoteMask=0;
+    volatile int rollbackTo=-1; final int[] lastRemoteMask=new int[4];
     final Map<Integer,Integer> padPorts=new HashMap<>();
     static final Object LOCK=new Object();
 
@@ -67,20 +67,29 @@ public class EmulatorActivity extends Activity {
         if(pressed)localMask|=(1<<id); else localMask&=~(1<<id);
         Native.setButtonPort(localPort,id,pressed);
     }
-    void applyRemoteMask(int mask){
-        int other=1-localPort;
+    void applyRemoteMask(int player,int mask){
+        if(player<0||player>3||player==localPort)return;
         for(int id=0;id<12;id++){
-            boolean now=(mask&(1<<id))!=0, was=(remoteMaskState&(1<<id))!=0;
-            if(now!=was)Native.setButtonPort(other,id,now);
+            boolean now=(mask&(1<<id))!=0, was=(remoteMaskState[player]&(1<<id))!=0;
+            if(now!=was)Native.setButtonPort(player,id,now);
         }
-        remoteMaskState=mask;
+        remoteMaskState[player]=mask; lastRemoteMask[player]=mask;
+    }
+    void assignedNetPlayer(int player){
+        if(player==localPort)return;
+        for(int id=0;id<16;id++)Native.setButtonPort(localPort,id,false);
+        localPort=player;
+        Native.setControllerDevice(localPort,controlMode==1?Native.DEV_LIGHTGUN
+            :controlMode==2?Native.DEV_ANALOG:Native.DEV_JOYPAD);
+        for(int id=0;id<12;id++)Native.setButtonPort(localPort,id,(localMask&(1<<id))!=0);
+        runOnUiThread(()->toast("👥 Eres P"+(player+1)+" en esta sala"));
     }
 
     @Override protected void onCreate(Bundle b){
         super.onCreate(b); prefs=getSharedPreferences("orange",MODE_PRIVATE);
         rom=new File(getIntent().getStringExtra("rom")); snes=getIntent().getBooleanExtra("snes",false);
         netMode=getIntent().getStringExtra("net_mode"); netCode=getIntent().getStringExtra("net_code");
-        netIp=getIntent().getStringExtra("net_ip");
+        netIp=getIntent().getStringExtra("net_ip"); netPlayers=getIntent().getIntExtra("net_players",4);
         localPort="guest".equals(netMode)?1:0;
         coreName=getIntent().getStringExtra("core"); if(coreName==null)coreName="mame";
         String mode=prefs.getString("mode_"+MainActivity.base(rom),"0,0,0");
@@ -128,14 +137,16 @@ public class EmulatorActivity extends Activity {
         if(netMode==null)return;
         net=new NetPlay(new NetPlay.Host(){
             public int localMask(){ return localMask; }
-            public void remoteMask(int mask){ applyRemoteMask(mask); }
+            public void remoteMask(int player,int mask){ applyRemoteMask(player,mask); }
+            public void assignedPlayer(int player){ assignedNetPlayer(player); }
             public byte[] snapshot(){ synchronized(LOCK){ return Native.serialize(); } }
             public void applySnapshot(byte[] state){ pendingState=state; }
             public int localFrame(){ return netFrame; }
             public int localMaskAt(int f){ Integer m=localHist.get(f); return m==null?localMask:m; }
-            public void remoteFrameInput(int f,int mask){
-                Integer old=remoteHist.put(f,mask);
-                Integer applied=appliedRemote.get(f);
+            public void remoteFrameInput(int player,int f,int mask){
+                int key=f*4+player;
+                remoteHist.put(key,mask);
+                Integer applied=appliedRemote.get(key);
                 if(applied!=null&&applied!=mask&&f<netFrame&&netFrame-f<=60) rollbackTo=f;
             }
             public int snapshotFrame(){ return netFrame; }
@@ -143,12 +154,12 @@ public class EmulatorActivity extends Activity {
                 synchronized(stateRing){ stateRing.clear(); } }
             public void status(String text){ runOnUiThread(()->{
                 netStatus.setText(text); netStatus.setVisibility(View.VISIBLE); }); }
-        },"host".equals(netMode),netCode,rom.getName());
+        },"host".equals(netMode),netCode,rom.getName(),netPlayers);
         if("host".equals(netMode))net.startHost(); else net.startGuest(netIp);
         netStatus.setText(net.statusLine());
         // refresca ping/estado en la píldora
         new Thread(()->{ while(running&&net!=null){ try{Thread.sleep(2000);}catch(Exception ignored){}
-            if(net!=null&&net.peerSeen)runOnUiThread(()->netStatus.setText(net.statusLine())); } }).start();
+            if(net!=null)runOnUiThread(()->netStatus.setText(net.statusLine())); } }).start();
     }
     boolean loadCore(){
         File sys=new File(getFilesDir(),"roms"); sys.mkdirs();
@@ -181,6 +192,7 @@ public class EmulatorActivity extends Activity {
         synchronized(LOCK){
             if(!Native.loadCore(lib,sys.getAbsolutePath(),save.getAbsolutePath()))return false;
             if(!Native.loadGame(rom.getAbsolutePath()))return false;
+            for(int port=0;port<4;port++)Native.setControllerDevice(port,Native.DEV_JOYPAD);
             Native.setControllerDevice(localPort,controlMode==1?Native.DEV_LIGHTGUN
                 :controlMode==2?Native.DEV_ANALOG:Native.DEV_JOYPAD);
             File sav=new File(save,MainActivity.base(rom)+".sav");
@@ -376,14 +388,20 @@ public class EmulatorActivity extends Activity {
         Native.unserialize(e.getValue());
         for(int f=from+1;f<=now;f++){
             int lm=localHist.containsKey(f)?localHist.get(f):localMask;
-            int rm=remoteHist.containsKey(f)?remoteHist.get(f):lastRemoteMask;
-            for(int id=0;id<12;id++){ Native.setButtonPort(localPort,id,(lm&(1<<id))!=0);
-                Native.setButtonPort(1-localPort,id,(rm&(1<<id))!=0); }
-            appliedRemote.put(f,rm); Native.runFrame();
+            for(int id=0;id<12;id++)Native.setButtonPort(localPort,id,(lm&(1<<id))!=0);
+            for(int player=0;player<4;player++){
+                if(player==localPort)continue;
+                int key=f*4+player;
+                int rm=remoteHist.containsKey(key)?remoteHist.get(key):lastRemoteMask[player];
+                for(int id=0;id<12;id++)Native.setButtonPort(player,id,(rm&(1<<id))!=0);
+                appliedRemote.put(key,rm);
+            }
+            Native.runFrame();
         }
-        // restaurar entradas actuales tras re-simular
         for(int id=0;id<12;id++)Native.setButtonPort(localPort,id,(localMask&(1<<id))!=0);
-        applyRemoteMask(lastRemoteMask);
+        for(int player=0;player<4;player++)if(player!=localPort){
+            int m=lastRemoteMask[player]; remoteMaskState[player]=0; applyRemoteMask(player,m);
+        }
     }
     void saveMode(){ prefs.edit().putString("mode_"+MainActivity.base(rom),
         controlMode+","+tate+","+overlay).apply(); }
@@ -424,16 +442,19 @@ public class EmulatorActivity extends Activity {
                     frameCount++;
                     if(net!=null){ netFrame++;
                         localHist.put(netFrame,localMask);
-                        int rm=remoteHist.containsKey(netFrame)?remoteHist.get(netFrame):lastRemoteMask;
-                        appliedRemote.put(netFrame,rm); lastRemoteMask=rm;
-                        applyRemoteMask(rm);
+                        for(int player=0;player<4;player++){
+                            if(player==localPort)continue;
+                            int key=netFrame*4+player;
+                            int rm=remoteHist.containsKey(key)?remoteHist.get(key):lastRemoteMask[player];
+                            appliedRemote.put(key,rm); applyRemoteMask(player,rm);
+                        }
                         if(netFrame%6==0){ byte[] st=Native.serialize();
                             if(st!=null&&st.length<4*1024*1024){ synchronized(stateRing){
                                 stateRing.put(netFrame,st);
                                 while(stateRing.size()>12)stateRing.pollFirstEntry(); } } }
                         if(localHist.size()>600){ localHist.keySet().removeIf(k->k<netFrame-300);
-                            remoteHist.keySet().removeIf(k->k<netFrame-300);
-                            appliedRemote.keySet().removeIf(k->k<netFrame-300); }
+                            remoteHist.keySet().removeIf(k->k<(netFrame-300)*4);
+                            appliedRemote.keySet().removeIf(k->k<(netFrame-300)*4); }
                     }
                     if(mp4!=null&&frameCount%2==0&&view.bmp!=null)mp4.frame(view.bmp);
                     if(mp4!=null&&System.currentTimeMillis()>mp4Until)stopMp4();
@@ -643,6 +664,13 @@ public class EmulatorActivity extends Activity {
             d.getWindow().setLayout(-1,-2); }
         d.show();
     }
+    void shareInvite(){
+        if(net==null)return;
+        Intent i=new Intent(Intent.ACTION_SEND); i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_SUBJECT,"Orange Arcade · sala "+netCode);
+        i.putExtra(Intent.EXTRA_TEXT,net.inviteText());
+        startActivity(Intent.createChooser(i,"Compartir invitación"));
+    }
     void menu(){
         List<String> items=new ArrayList<>(Arrays.asList(
             "💾 Guardar estado","📂 Cargar estado","↶ Rewind (30 s)","🎮 Editar controles",
@@ -652,7 +680,8 @@ public class EmulatorActivity extends Activity {
             MODE_NAMES[controlMode],TATE_NAMES[tate],OVERLAY_NAMES[overlay],
             "🕹 DIP switches y servicio","🧠 Núcleo: "+("fbneo".equals(coreName)?"FBNeo":"MAME 2003-Plus"),
             "👥 4 jugadores local (mandos)"));
-        if(net!=null)items.add("👥 Resincronizar multijugador");
+        if(net!=null){items.add("👥 Jugadores y conexión");items.add("📤 Compartir invitación");
+            items.add("👥 Resincronizar multijugador");}
         items.add("Salir");
         String title=MainActivity.base(rom)+" · ARCADE"
             +(net==null?"":"\n"+net.statusLine());
@@ -680,7 +709,10 @@ public class EmulatorActivity extends Activity {
                 +"(COIN=Select, START=Start en cada mando). La pantalla táctil es P1. "
                 +"El juego debe soportar 4 jugadores (ej. TMNT, Simpsons, X-Men).",null,null);
             else if(it.startsWith("🔄"))synchronized(LOCK){Native.reset();}
-            else if(it.startsWith("👥")){ if(net!=null)net.requestResync(); toast("Resincronizando…"); }
+            else if(it.startsWith("👥 Jugadores"))sheet("👥 Jugadores y conexión",
+                net==null?"":net.playersLine(),null,null);
+            else if(it.startsWith("📤"))shareInvite();
+            else if(it.startsWith("👥 Resincronizar")){ if(net!=null)net.requestResync(); toast("Resincronizando…"); }
             else finish();
         });
     }

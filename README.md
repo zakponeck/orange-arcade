@@ -65,9 +65,14 @@ Emulador arcade para Android de **zakponeck**
 - **MP4**: graba 10 s H.264 sin audio en videos de la app.
 - **Logros locales** y **sync ampliado** (samples/artwork/cheat, hiscores,
   torneos, logros, DIP, modos, núcleo, favoritos y cheats en el respaldo).
-- **Rollback WiFi**: entradas con número de frame e historial, predicción del
-  rival y re-simulación desde el anillo de estados si una entrada llega tarde
-  y distinta; el resync por estado sigue como respaldo. Misma versión en ambos.
+- **Multijugador WiFi/VPN 2-4P (v1.4.0)**: salas cercanas sin teclear código,
+  invitación compartible/copiable, el anfitrión reparte P2-P4 y reenvía las
+  entradas de cada invitado a los demás, lista de jugadores con ping en la
+  píldora y en ☰ → Jugadores y conexión, reconexión automática conservando
+  el puesto y resync al volver. Rollback propio: entradas con frame,
+  predicción y re-simulación local (no es GGPO ni hay servidor central).
+  Misma WiFi o misma VPN; internet directo exige UDP 47777 + TCP 47779
+  reenviados y CGNAT puede bloquearlo. Mismo ZIP y misma versión en todos.
 - **FBNeo** como segundo núcleo opcional por juego solo si el APK lo trae en
   esa arquitectura; si no, usa MAME y avisa. Licencia FBNeo no comercial.
 

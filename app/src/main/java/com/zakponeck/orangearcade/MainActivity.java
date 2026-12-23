@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
         dClose.setOnClickListener(v->setDrawer(false,true));
         dHead.addView(dClose,new LinearLayout.LayoutParams(dp(38),dp(38)));
         drawerCol.addView(dHead);
-        TextView dSub=new TextView(this); dSub.setText("zakponeck · v1.3.2");
+        TextView dSub=new TextView(this); dSub.setText("zakponeck · v1.4.0");
         dSub.setTextColor(MUTED); dSub.setTextSize(12); dSub.setPadding(0,dp(2),0,dp(6));
         drawerCol.addView(dSub);
         drawerSection("BIBLIOTECA");
@@ -453,11 +453,12 @@ public class MainActivity extends Activity {
         sheet("🏆 Logros locales · "+done+"/"+ach.length,
             sb+"\nLogros de la app en tu teléfono; no se envían a ningún servidor.",null,null);
     }
-    void playNet(File f,String mode,String code,String ip){
+    void playNet(File f,String mode,String code,String ip){playNet(f,mode,code,ip,4);}
+    void playNet(File f,String mode,String code,String ip,int players){
         Intent i=new Intent(this,EmulatorActivity.class);
         i.putExtra("rom",f.getAbsolutePath()); i.putExtra("snes",true); // 6 botones arcade
         i.putExtra("core",prefs.getString("core_"+base(f),"mame"));
-        if(mode!=null){ prefs.edit().putBoolean("ach_multi",true).apply(); i.putExtra("net_mode",mode); i.putExtra("net_code",code);
+        if(mode!=null){ prefs.edit().putBoolean("ach_multi",true).apply(); i.putExtra("net_mode",mode); i.putExtra("net_code",code); i.putExtra("net_players",players);
             if(ip!=null)i.putExtra("net_ip",ip); }
         startActivity(i);
     }
@@ -500,7 +501,7 @@ public class MainActivity extends Activity {
     }
     void gameMenu(File f){
         boolean fav=prefs.getBoolean("fav_"+f.getName(),false);
-        sheet(base(f),null,new String[]{"▶ Jugar","👥 Multijugador WiFi (2P)",
+        sheet(base(f),null,new String[]{"▶ Jugar","👥 Multijugador WiFi (2-4P)",
                 fav?"Quitar favorito":"★ Favorito","🖼 Poner carátula",
                 "🌐 Buscar carátula online (solo al tocar)","🏅 Hiscores de este juego",
                 "🏆 Torneo con este juego","🔍 Verificar ROMset/BIOS","Exportar .sav",
@@ -519,7 +520,7 @@ public class MainActivity extends Activity {
             });
     }
     void settings(){
-        sheet("⚙ Ajustes","Orange Arcade v1.3.2\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
+        sheet("⚙ Ajustes","Orange Arcade v1.4.0\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
             "Núcleo: MAME 2003-Plus (libretro), licencia MAME no comercial: esta app es gratis y no se vende.\n"+
             "Puente libretro propio. Licencia completa dentro del APK (assets).\n\n"+
             "APK universal: arm64-v8a, armeabi-v7a, x86_64 y x86. Android 7+.\n"+
@@ -528,7 +529,7 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME desde ☰ → Importar y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
-            "v1.3.2: pulido — biblioteca más fluida (caché de carátulas acotada y fondos reutilizados), COIN/START más grandes y visibles, batería en la biblioteca con aviso si está baja, insets y sidebar conservados. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
+            "v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
             "botones pequeños sin cuadros naranjas y el ZIP importado se muestra resaltado en la biblioteca. "+
             "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
             "CHD, samples y artwork importables, lightgun, volante, Tate, overlays, DIP/servicio, "+
@@ -847,15 +848,30 @@ public class MainActivity extends Activity {
     // ---------- 👥 Multijugador WiFi ----------
     void multiMenu(File f){
         sheet("👥 Multijugador WiFi"+(f==null?"":" · "+base(f)),
-            "2 jugadores en la misma WiFi, sin servidor. Ambos necesitan el mismo ZIP "
-            +"y la misma versión. Anfitrión = P1, invitado = P2 (su COIN/START son los del P2). "
-            +"Las entradas viajan por UDP y el anfitrión resincroniza el estado por TCP "
-            +"(al entrar, cada 20 s y al pedirlo); no es rollback: si se separan, verás un salto.",
-            new String[]{"🏠 Crear sala (soy P1)","🔑 Unirme con código de sala",
-                "🌐 Unirme por IP"},w->{
+            "2 a 4 jugadores, sin servidor central. El anfitrión es P1 y reparte P2-P4; "
+            +"cada teléfono simula el mismo juego con su propio ZIP y la misma versión. "
+            +"Entradas con frame, predicción y re-simulación local (rollback propio, no GGPO); "
+            +"el anfitrión resincroniza estados al entrar, al reconectar, cada 20 s y al pedirlo.\n\n"
+            +"Misma WiFi o misma VPN. Por internet directo haría falta reenviar UDP 47777 y TCP 47779 "
+            +"en el router, y con CGNAT puede no funcionar: la ruta segura es VPN (ej. Tailscale) en ambos.",
+            new String[]{"🏠 Crear sala (soy P1)","📡 Buscar salas cercanas",
+                "🔑 Unirme con código de sala","🌐 Unirme por IP / VPN",
+                "❓ Ayuda: internet, VPN y CGNAT"},w->{
                 if(w==0){ if(f!=null)createRoom(f); else pickGame(g->createRoom(g)); }
-                else if(w==1)joinByCode(f);
-                else if(f!=null)joinByIp(f); else pickGame(g->joinByIp(g));
+                else if(w==1)joinNearby(f);
+                else if(w==2)joinByCode(f);
+                else if(f!=null&&w==3)joinByIp(f);
+                else if(w==3)pickGame(g->joinByIp(g));
+                else sheet("❓ Internet, VPN y CGNAT",
+                    "Sin servidor central, los teléfonos deben alcanzarse entre sí.\n\n"
+                    +"• Misma casa/WiFi: crea sala y el otro toca Buscar salas cercanas.\n"
+                    +"• Distinta casa: instala la misma VPN en ambos (ej. Tailscale), entra con la IP "
+                    +"virtual del anfitrión (suele empezar 100.) y el mismo código.\n"
+                    +"• IP pública directa: solo si el router del anfitrión reenvía UDP 47777 y TCP 47779. "
+                    +"Si la compañía usa CGNAT, ese reenvío no llega y la conexión fallará aunque el código sea correcto.\n"
+                    +"• Todos necesitan el mismo ZIP (mismo nombre) y Orange Arcade v1.4.0. "
+                    +"Si alguien se cae, su puesto queda guardado y al volver se resincroniza solo.",
+                    null,null);
             });
     }
     void pickGame(java.util.function.Consumer<File> cb){
@@ -865,12 +881,68 @@ public class MainActivity extends Activity {
         sheet("Elige el juego",null,names,w->cb.accept(games.get(w)));
     }
     void createRoom(File f){
+        sheet("🏠 Crear sala · "+base(f),
+            "¿Cuántos jugadores en total? El juego debe soportarlos (ej. TMNT, Simpsons, X-Men para 4). "
+            +"Tú eres P1; los demás entran como P2, P3 y P4 en orden.",
+            new String[]{"👥 2 jugadores","👥 3 jugadores","👥 4 jugadores"},
+            w->roomSheet(f,w+2));
+    }
+    void roomSheet(File f,int players){
         String code=String.format(Locale.ROOT,"%06d",new Random().nextInt(1000000));
+        String invite="👥 Orange Arcade · Multijugador\nJuego: "+f.getName()
+            +"\nCódigo de sala: "+code+"\nIP del anfitrión: "+NetPlay.localIp()
+            +"\nJugadores: hasta "+players
+            +"\nEn Orange Arcade: ☰ → Multijugador WiFi → Buscar salas cercanas o Unirme con código."
+            +"\nMisma WiFi o misma VPN, mismo ZIP y misma versión (1.4.0). Sin servidor central.";
         sheet("🏠 Sala creada · "+base(f),
-            "Código de sala: "+code+"\nTu IP: "+NetPlay.localIp()+"\n\n"
-            +"En el otro teléfono: 👥 Multi WiFi → Unirme con código (misma WiFi) "
-            +"y que abra el mismo juego. Tú entras ya como P1 y esperas dentro del juego.",
-            new String[]{"▶ Entrar como P1"},w->playNet(f,"host",code,null));
+            "Código de sala: "+code+"\nTu IP: "+NetPlay.localIp()
+            +"\nJugadores: hasta "+players+" (tú P1)\n\n"
+            +"Comparte la invitación o dicta el código. En el otro teléfono: "
+            +"👥 Multijugador WiFi → Buscar salas cercanas. Tú entras ya como P1 y esperas dentro del juego; "
+            +"la píldora superior muestra quién entró y su ping.",
+            new String[]{"▶ Entrar como P1","📤 Compartir invitación","📋 Copiar invitación"},w->{
+                if(w==0)playNet(f,"host",code,null,players);
+                else if(w==1){
+                    Intent i=new Intent(Intent.ACTION_SEND); i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_SUBJECT,"Orange Arcade · sala "+code);
+                    i.putExtra(Intent.EXTRA_TEXT,invite);
+                    startActivity(Intent.createChooser(i,"Compartir invitación"));
+                }else{
+                    android.content.ClipboardManager cm=(android.content.ClipboardManager)
+                        getSystemService(CLIPBOARD_SERVICE);
+                    if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("Orange Arcade",invite));
+                    toast("Invitación copiada");
+                }
+            });
+    }
+    void joinNearby(File f){
+        toast("Buscando salas cercanas…");
+        acquireMulticast();
+        new Thread(()->{
+            java.util.List<String[]> rooms=NetPlay.discoverRooms(6000);
+            runOnUiThread(()->{
+                if(rooms.isEmpty()){
+                    sheet("📡 Salas cercanas",
+                        "No encontré salas en esta WiFi. Revisa que el anfitrión ya entró como P1, "
+                        +"que ambos estén en la misma WiFi/VPN y que la red no bloquee el descubrimiento. "
+                        +"También puedes unirte con código o por IP.",null,null);
+                    return;
+                }
+                String[] names=new String[rooms.size()];
+                for(int i=0;i<rooms.size();i++){
+                    String[] r=rooms.get(i);
+                    names[i]="👥 "+r[2]+" · sala "+r[1]+" · "+r[4]+"/"+r[3]+" jugadores · "+r[0];
+                }
+                sheet("📡 Salas cercanas","Toca una sala para entrar. Necesitas el mismo ZIP.",
+                    names,w->{
+                        String[] r=rooms.get(w);
+                        File g=f!=null&&f.getName().equalsIgnoreCase(r[2])?f:findGame(r[2]);
+                        if(g==null){toast("El anfitrión juega "+r[2]+" y no tienes ese ZIP. Impórtalo primero.");return;}
+                        int cap=4; try{cap=Integer.parseInt(r[3]);}catch(Exception ignored){}
+                        playNet(g,"guest",r[1],r[0],cap);
+                    });
+            });
+        }).start();
     }
     void joinByCode(File f){
         EditText e=input("Código de 6 dígitos");
@@ -884,27 +956,27 @@ public class MainActivity extends Activity {
                 new Thread(()->{
                     String[] found=NetPlay.discover(code,9000);
                     runOnUiThread(()->{
-                        if(found==null){ toast("No encontré esa sala. Revisa código y WiFi, o únete por IP."); return; }
-                        File g=f!=null?f:findGame(found[1]);
-                        if(g==null){ toast("El anfitrión juega "+found[1]
+                        if(found==null){ toast("No encontré esa sala. Revisa código y WiFi/VPN, o únete por IP."); return; }
+                        File g=f!=null&&f.getName().equalsIgnoreCase(found[2])?f:findGame(found[2]);
+                        if(g==null){ toast("El anfitrión juega "+found[2]
                             +" y no tienes ese ZIP. Impórtalo primero."); return; }
-                        if(!g.getName().equalsIgnoreCase(found[1])){
-                            toast("Ojo: el anfitrión juega "+found[1]); }
-                        playNet(g,"guest",code,found[0]);
+                        int cap=4; try{cap=Integer.parseInt(found[3]);}catch(Exception ignored){}
+                        playNet(g,"guest",code,found[0],cap);
                     });
                 }).start();
             });
     }
     void joinByIp(File f){
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        EditText ip=input("IP del anfitrión, ej. 192.168.1.50"); col.addView(ip);
+        EditText ip=input("IP del anfitrión, ej. 192.168.1.50 o 100.x.x.x (VPN)"); col.addView(ip);
         EditText code=input("Código de sala (si te lo dieron)"); col.addView(code);
         code.setInputType(InputType.TYPE_CLASS_NUMBER);
-        dialogView("🌐 Unirme por IP · "+base(f),
-            "El anfitrión ve su IP al crear la sala. Misma WiFi.",col,"Entrar como P2",()->{
+        dialogView("🌐 Unirme por IP / VPN · "+base(f),
+            "El anfitrión ve su IP al crear la sala. Misma WiFi o misma VPN. "
+            +"Por internet directo necesita UDP 47777 y TCP 47779 reenviados; con CGNAT puede fallar.",col,"Entrar",()->{
                 String v=ip.getText().toString().trim();
                 if(v.isEmpty()){toast("Escribe la IP");return;}
-                playNet(f,"guest",code.getText().toString().trim(),v);
+                playNet(f,"guest",code.getText().toString().trim(),v,4);
             });
     }
     android.net.wifi.WifiManager.MulticastLock mlock;
