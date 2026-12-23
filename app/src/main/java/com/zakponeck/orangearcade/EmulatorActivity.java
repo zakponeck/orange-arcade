@@ -120,6 +120,7 @@ public class EmulatorActivity extends Activity {
         if(!loadCore()){ toast("No se pudo cargar el núcleo"); finish(); return; }
         startedAt=System.currentTimeMillis(); running=true;
         startAudio(); startGame(); startNet();
+        autoContinuar();
         sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
         if(sensors!=null){ Sensor acc=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             tilt=new SensorEventListener(){
@@ -675,7 +676,8 @@ public class EmulatorActivity extends Activity {
             "🏅 Registrar puntaje","📷 Captura","🎬 Grabar MP4 10 s","🔄 Reiniciar",
             MODE_NAMES[controlMode],TATE_NAMES[tate],OVERLAY_NAMES[overlay],
             "🕹 DIP switches y servicio","🧠 Núcleo: "+("fbneo".equals(coreName)?"FBNeo":"MAME 2003-Plus"),
-            "👥 4 jugadores local (mandos)"));
+            "👥 4 jugadores local (mandos)",
+            "💾 Autoguardado: "+(prefs.getBoolean("autosave",true)?"sí":"no")));
         if(net!=null){items.add("👥 Jugadores y conexión");items.add("📤 Compartir invitación");
             items.add("👥 Resincronizar multijugador");}
         items.add("Salir");
@@ -683,9 +685,12 @@ public class EmulatorActivity extends Activity {
             +(net==null?"":"\n"+net.statusLine());
         sheet(title,null,items.toArray(new String[0]),w->{
             String it=items.get(w);
-            if(it.startsWith("💾"))slots(true);
+            if(it.startsWith("💾 Guardar"))slots(true);
             else if(it.startsWith("📂"))slots(false);
             else if(it.startsWith("↶"))doRewind();
+            else if(it.startsWith("💾 Autoguardado")){ boolean on=!prefs.getBoolean("autosave",true);
+                prefs.edit().putBoolean("autosave",on).apply(); if(!on)autoFile().delete();
+                toast(on?"Autoguardado activado":"Autoguardado desactivado"); }
             else if(it.startsWith("🎮"))editControls();
             else if(it.startsWith("🧩"))cheats();
             else if(it.startsWith("⏩")){speed=speed>=4?.5:speed*2;toast("Velocidad "+speed+"x");}
@@ -1004,8 +1009,23 @@ public class EmulatorActivity extends Activity {
             default:return null;
         }
     }
+    /** Autoguardado: al salir o pausar guarda auto.state; al abrir el juego continúa ahí. */
+    File autoFile(){ return new File(stateDir(),"auto.state"); }
+    void autoContinuar(){
+        if(net!=null||netMode!=null||!prefs.getBoolean("autosave",true))return;
+        File f=autoFile();
+        try{ if(f.isFile()){ pendingState=readAll(f); toast("↻ Continuando donde lo dejaste"); } }
+        catch(Exception ignored){}
+    }
+    void autoGuardar(){
+        if(net!=null||netMode!=null||!running||!prefs.getBoolean("autosave",true))return;
+        try{ byte[] s; synchronized(LOCK){ s=Native.serialize(); }
+            if(s!=null&&s.length>0){ File f=autoFile(), tmp=new File(f.getPath()+".tmp");
+                writeAll(tmp,s); if(!tmp.renameTo(f)){ f.delete(); tmp.renameTo(f); } } }
+        catch(Throwable ignored){}
+    }
     @Override protected void onPause(){
-        super.onPause(); saveRam();
+        super.onPause(); saveRam(); autoGuardar();
         long t=prefs.getLong("time_"+rom.getName(),0)+(System.currentTimeMillis()-startedAt);
         prefs.edit().putLong("time_"+rom.getName(),t).apply(); startedAt=System.currentTimeMillis();
     }

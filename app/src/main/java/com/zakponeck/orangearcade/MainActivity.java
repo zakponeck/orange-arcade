@@ -150,6 +150,7 @@ public class MainActivity extends Activity {
         drawerItem("🏆  Torneos",v->tournaments(null));
         drawerItem("🏅  Hiscores",v->hiscores(null));
         drawerItem("🏆  Logros locales",v->achievements());
+        drawerItem("🧩  BIOS y sets que faltan",v->faltantes());
         drawerSection("APARIENCIA");
         drawerItem("🎨  Cabina: skin y shader",v->cabinetMenu());
         drawerSection("APP");
@@ -426,6 +427,23 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean("ach_verify",true).apply();
             runOnUiThread(()->sheet("🔍 "+f.getName(),msg,null,null)); }).start();
     }
+    /** Reporte: qué BIOS/sets padre faltan y qué juegos dependen de cada uno. */
+    void faltantes(){
+        Map<String,List<String>> rep=RomCheck.missingReport(games,romsDir());
+        if(rep.isEmpty()){ sheet("🧩 BIOS y sets","No falta ninguna BIOS ni set padre conocido para los "
+            +games.size()+" juegos de tu biblioteca.",null,null); return; }
+        List<String> keys=new ArrayList<>(rep.keySet()); String[] it=new String[keys.size()+1];
+        StringBuilder sb=new StringBuilder();
+        for(int i=0;i<keys.size();i++){ List<String> g=rep.get(keys.get(i));
+            it[i]="Falta "+keys.get(i)+".zip · "+g.size()+" juego(s)";
+            sb.append(keys.get(i)).append(".zip → ");
+            for(int j=0;j<g.size()&&j<6;j++) sb.append(j>0?", ":"").append(g.get(j));
+            if(g.size()>6) sb.append("… +").append(g.size()-6);
+            sb.append("\n"); }
+        it[keys.size()]="＋ Importar ROMs / ZIP";
+        sheet("🧩 Te faltan "+keys.size()+" set(s)",sb+"\nLa app no incluye ni descarga BIOS: impórtalas tú desde tus placas.",
+            it,w->pick(REQ_IMPORT,true));
+    }
     void achievements(){
         long totalTime=0; int scores=0;
         for(Map.Entry<String,?> e:prefs.getAll().entrySet()){
@@ -658,10 +676,7 @@ public class MainActivity extends Activity {
         }
     }
     /** Nombre seguro: sin separadores y nunca "." ni ".." (evita salirse de la carpeta). */
-    static String safe(String s){
-        String r=s.replaceAll("[^A-Za-z0-9._ -]","_");
-        return r.matches("\\.*")?"_"+r:r;
-    }
+    static String safe(String s){ return Seguro.safe(s); }
     /** Copia de archivo compatible con Android 7 (java.nio.file es API 26). */
     static void copyFile(File from,File to) throws IOException {
         try(InputStream in=new FileInputStream(from); OutputStream o=new FileOutputStream(to)){ copy(in,o); }

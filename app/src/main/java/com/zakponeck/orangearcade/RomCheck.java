@@ -68,7 +68,7 @@ public class RomCheck {
 
     /** BIOS/padre que falta para este set, o null si no falta nada conocido. */
     public static String missingFor(File rom, File romsDir) {
-        String set = MainActivity.base(rom).toLowerCase(Locale.ROOT);
+        String set = Seguro.base(rom.getName()).toLowerCase(Locale.ROOT);
         String need = NEEDS.get(set);
         if (need == null) return null;
         boolean soft = need.endsWith("*");
@@ -77,6 +77,20 @@ public class RomCheck {
         // QSound: en MAME 2003-Plus suele ir dentro del propio set; no bloquear
         if (soft) return null;
         return req;
+    }
+
+    /** BIOS/padre que falta -> nombres de los juegos que lo necesitan. */
+    public static Map<String, List<String>> missingReport(Collection<File> games, File romsDir) {
+        Map<String, List<String>> out = new TreeMap<>();
+        for (File g : games) {
+            if (isBios(Seguro.base(g.getName()))) continue;
+            String m = missingFor(g, romsDir);
+            if (m == null) continue;
+            List<String> l = out.get(m);
+            if (l == null) { l = new ArrayList<>(); out.put(m, l); }
+            l.add(Seguro.base(g.getName()));
+        }
+        return out;
     }
 
     public static class Report {
