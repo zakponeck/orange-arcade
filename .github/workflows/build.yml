@@ -19,6 +19,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Pruebas de lógica (JVM)
+        run: |
+          mkdir -p /tmp/t/src/com/zakponeck/orangearcade
+          cp app/src/main/java/com/zakponeck/orangearcade/{Seguro,RomCheck}.java tests/ArcadeLogicTest.java /tmp/t/src/com/zakponeck/orangearcade/
+          javac -encoding UTF-8 -d /tmp/t/out /tmp/t/src/com/zakponeck/orangearcade/*.java
+          java -cp /tmp/t/out com.zakponeck.orangearcade.ArcadeLogicTest
       - name: Instalar NDK y SDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true

@@ -22,6 +22,14 @@ Emulador arcade para Android de **zakponeck**
 - APK universal arm64-v8a / armeabi-v7a / x86_64 / x86, Android 7+,
   TV/tablet/foldable. Créditos en Ajustes: zakponeck.
 
+## v1.5.0
+
+- **Autoguardado**: al salir o pausar guarda un estado automático y al abrir el juego continúa ahí
+  (se apaga en el menú del juego; no se usa en multijugador).
+- **🧩 BIOS y sets que faltan** en el menú lateral: lista qué ZIP de BIOS/padre te faltan y qué juegos dependen de cada uno.
+- Corrige el cierre en Android 7 al usar cheats/samples y endurece los nombres de archivo al restaurar respaldos.
+- Pruebas automáticas de la lógica (JVM) y compilación en GitHub Actions en cada PR.
+
 ## v1.3.1
 
 - **Diseño compacto premium**: la biblioteca va arriba (barra superior
