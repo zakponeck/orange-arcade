@@ -29,10 +29,11 @@ public class NetPlay {
         default int snapshotFrame(){ return 0; }
         default void applySnapshotFrame(byte[] state,int frame){ applySnapshot(state); }
         default void assignedPlayer(int player){}
+        default void chat(int player,String text){}
     }
     public static final int UDP_PORT=47777, DISCOVERY_PORT=47778, TCP_PORT=47779;
     public static final int PROTOCOL=3; // 3: salas con nombre y contraseña
-    public static final String APP_VERSION="1.5.0"; // informativa en invitaciones; compatibilidad = PROTOCOL
+    public static final String APP_VERSION="1.6.0"; // informativa en invitaciones; compatibilidad = PROTOCOL
 
     static class Peer{
         int player; InetAddress addr; int udpPort=UDP_PORT;
@@ -49,6 +50,9 @@ public class NetPlay {
         roomPassHash=hashPass(code,password);
     }
     public boolean locked(){ return !roomPassHash.isEmpty(); }
+    public void setSpectator(boolean v){spectator=v;if(v)localPlayer=9;}
+    public void setInputDelay(int frames){inputDelay=ArcadePlus.clampDelay(frames);}
+    public boolean isSpectator(){return spectator;}
     static String hashPass(String code,String password){
         if(password==null||password.isEmpty())return "";
         try{
@@ -59,11 +63,11 @@ public class NetPlay {
             return sb.toString();
         }catch(Exception e){ return ""; }
     }
-    volatile int capacity, localPlayer;
+    volatile int capacity, localPlayer; volatile boolean spectator=false; volatile int inputDelay=2;
     volatile boolean alive=true, peerSeen=false;
     volatile long lastPeer=0, pingMs=-1;
     final Map<Integer,Peer> peers=new ConcurrentHashMap<>();
-    final Map<String,Integer> slotByIp=new ConcurrentHashMap<>();
+    final Map<String,Integer> slotByIp=new ConcurrentHashMap<>(); final Set<String> spectatorClients=ConcurrentHashMap.newKeySet();
     final String clientId=UUID.randomUUID().toString().substring(0,8);
     volatile int rosterOccupied=1, rosterSeen=1;
     final long[] rosterPing={-1,-1,-1,-1};
@@ -139,7 +143,7 @@ public class NetPlay {
                         Socket s=new Socket(); s.connect(new InetSocketAddress(h.addr,TCP_PORT),4000);
                         s.setTcpNoDelay(true); s.setSoTimeout(12000);
                         synchronized(h){h.tcp=s;h.out=new BufferedOutputStream(s.getOutputStream());}
-                        tcpWrite(h,'H',code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId+"|"+roomPassHash);
+                        tcpWrite(h,'H',code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId+"|"+roomPassHash+"|"+(spectator?"1":"0"));
                         new Thread(()->tcpSendLoop(h,gen)).start();
                         DataInputStream in=new DataInputStream(new BufferedInputStream(s.getInputStream()));
                         while(alive&&gen==tcpGeneration){
@@ -161,6 +165,8 @@ public class NetPlay {
                             }else if(type=='I'){
                                 int p=in.readInt(), m=in.readInt();
                                 if(p!=localPlayer)host.remoteMask(p,m);
+                            }else if(type=='C'){
+                                int p=in.readInt(); host.chat(p,in.readUTF());
                             }else if(type=='Q'){
                                 pingMs=Math.max(0,System.currentTimeMillis()-in.readLong());
                                 h.ping=pingMs; rosterPing[0]=pingMs;
@@ -196,7 +202,7 @@ public class NetPlay {
         while(alive){
             Peer h=peers.get(0);
             if(h!=null&&(!peerSeen||System.currentTimeMillis()-h.last>4000))
-                sendTextTo("H"+code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId+"|"+roomPassHash,h.addr,UDP_PORT);
+                sendTextTo("H"+code+"|"+game+"|"+PROTOCOL+"|"+APP_VERSION+"|"+clientId+"|"+roomPassHash+"|"+(spectator?"1":"0"),h.addr,UDP_PORT);
             sleep(900);
         }
     }
@@ -221,15 +227,17 @@ public class NetPlay {
     synchronized Peer slotFor(InetAddress addr,int udpPort,String client){
         String ip=client!=null&&!client.isEmpty()?client:addr.getHostAddress();
         Integer slot=slotByIp.get(ip);
+        if(spectatorClients.contains(ip))slot=9;
         if(slot==null){
             for(int i=1;i<capacity;i++)if(!peers.containsKey(i)){slot=i;break;}
             if(slot==null)return null;
             slotByIp.put(ip,slot);
         }
-        Peer p=peers.get(slot);
-        if(p==null){p=new Peer(slot,addr);peers.put(slot,p);}
+        int key=slot==9?1000+Math.abs(ip.hashCode()%100000):slot;
+        Peer p=peers.get(key);
+        if(p==null){p=new Peer(slot,addr);peers.put(key,p);}
         p.addr=addr; if(udpPort>0)p.udpPort=udpPort;
-        rosterOccupied|=1<<slot;
+        if(slot<4)rosterOccupied|=1<<slot;
         return p;
     }
     String validate(String[] parts){
@@ -247,6 +255,7 @@ public class NetPlay {
     }
     void welcome(Peer p,boolean reconnect){
         touch(p);
+        if(p.player==9)host.status("👁 Espectador conectado · mira sin jugar");
         sendTextTo("A"+p.player+"|"+capacity,p.addr,p.udpPort);
         tcpWriteInts(p,'A',p.player,capacity);
         sendRosterTo(p);
@@ -269,6 +278,7 @@ public class NetPlay {
                     if(err!=null){sendTextTo("E|"+err,pkt.getAddress(),pkt.getPort());continue;}
                     String[] hp=body.split("\\|",-1);
                     String client=hp.length>4?hp[4]:null;
+                    if(hp.length>6&&hp[6].equals("1"))spectatorClients.add(client!=null?client:pkt.getAddress().getHostAddress());
                     boolean known=slotByIp.containsKey(client!=null?client:pkt.getAddress().getHostAddress());
                     Peer p=slotFor(pkt.getAddress(),pkt.getPort(),client);
                     if(p==null){sendTextTo("E|sala llena ("+capacity+" jugadores)",pkt.getAddress(),pkt.getPort());continue;}
@@ -355,7 +365,7 @@ public class NetPlay {
                         host.status("👥 Sin respuesta del anfitrión · reconectando solo…");
                     }
                 }
-                boolean canSend=isHost?anySeen():peerSeen;
+                boolean canSend=!spectator&&(isHost?anySeen():peerSeen);
                 if(canSend){
                     byte[] pkt=new byte[6]; pkt[0]='I'; pkt[1]=(byte)localPlayer;
                     writeInt(pkt,2,host.localMask());
@@ -454,6 +464,7 @@ public class NetPlay {
                         d.writeByte('E');d.writeUTF(err);d.flush(); continue;
                     }
                     String client=parts.length>4?parts[4]:null;
+                    if(parts.length>6&&parts[6].equals("1"))spectatorClients.add(client!=null?client:s.getInetAddress().getHostAddress());
                     boolean known=slotByIp.containsKey(client!=null?client:s.getInetAddress().getHostAddress());
                     peer=slotFor(s.getInetAddress(),UDP_PORT,client);
                     if(peer==null){
@@ -472,10 +483,14 @@ public class NetPlay {
                     touch(peer);
                     if(type=='I'){
                         int p=in.readInt(), m=in.readInt();
-                        if(p==peer.player){
+                        if(p==peer.player&&p<4){
                             host.remoteMask(p,m);
                             for(Peer q:peers.values())if(q.player!=p&&q.seen)tcpWriteInts(q,'I',p,m);
                         }
+                    }else if(type=='C'){
+                        String text=ArcadePlus.cleanChat(in.readUTF());
+                        host.chat(peer.player,text);
+                        for(Peer q:peers.values())if(q!=peer&&q.seen)tcpWriteChat(q,peer.player,text);
                     }else if(type=='R')sendSnapshotTo(peer);
                     else if(type=='P'){
                         long t=in.readLong();
@@ -512,6 +527,18 @@ public class NetPlay {
                 if(p.seen)tcpWriteInts(p,'I',0,host.localMask());
             sleep(33);
         }
+    }
+    void tcpWriteChat(Peer p,int player,String text){
+        try{synchronized(p){if(p.out==null)return;
+            DataOutputStream o=new DataOutputStream(p.out);
+            o.writeByte('C');o.writeInt(player);o.writeUTF(ArcadePlus.cleanChat(text));o.flush();
+        }}catch(Exception ignored){}
+    }
+    public void sendChat(String text){
+        String clean=ArcadePlus.cleanChat(text); if(clean.isEmpty())return;
+        host.chat(localPlayer,clean);
+        if(isHost){for(Peer p:peers.values())if(p.seen)tcpWriteChat(p,0,clean);}
+        else{Peer h=peers.get(0);if(h!=null)tcpWrite(h,'C',clean);}
     }
     void tcpWrite(Peer p,int type,String msg){
         try{synchronized(p){if(p.out==null)return;
@@ -570,6 +597,8 @@ public class NetPlay {
                 if(seen&&ping>=0)sb.append(" · ping ").append(ping).append(" ms");
             }
         }
+        sb.append("\nRetardo de entrada: ").append(inputDelay).append(" frames");
+        if(spectator)sb.append("\n👁 Espectador: miras la sala sin ocupar puesto ni enviar controles.");
         sb.append("\n\nMecanismo: cada teléfono simula el juego; el anfitrión reparte puestos,")
           .append(" reenvía entradas y resincroniza estados. Sin servidor central, no es GGPO.")
           .append("\nInternet: misma VPN o puertos UDP ").append(UDP_PORT)

@@ -151,4 +151,49 @@ public class RomCheck {
             + "\nNota: verificación de integridad y BIOS/padre conocidos; "
             + "no es la auditoría completa de MAME (esa depende de la versión del set).";
     }
+
+    public static String parentOf(String set){
+        String need=NEEDS.get(set.toLowerCase(Locale.ROOT));
+        if(need==null||need.equals("neogeo")||need.equals("pgm")||need.endsWith("*"))return null;
+        return need;
+    }
+    public static boolean isClone(String set){return parentOf(set)!=null;}
+    /** Rominfo técnico + diagnóstico viejo/nuevo/hack sin base completa de MAME. */
+    public static String romInfo(File rom,File romsDir){
+        String set=Seguro.base(rom.getName()).toLowerCase(Locale.ROOT);
+        StringBuilder sb=new StringBuilder();
+        sb.append("Set: ").append(set).append("\nArchivo: ").append(rom.getName())
+          .append(" · ").append(rom.length()/1024).append(" KB");
+        String parent=parentOf(set), need=NEEDS.get(set);
+        sb.append("\nTipo: ").append(isBios(set)?"BIOS/set padre":parent!=null?"Clon de "+parent:"Padre o set independiente");
+        if(need!=null)sb.append("\nNecesita: ").append(need.replace("*"," (suele ir dentro en MAME 2003-Plus)"));
+        String miss=missingFor(rom,romsDir);
+        sb.append("\nBIOS/padre: ").append(miss==null?"✓ presente o no requerido":"⚠ falta "+miss+".zip");
+        if(ArcadePlus.likelyHack(set))sb.append("\n⚠ Nombre tipo hack/bootleg/plus: tolerancia recomendada, prueba FBNeo y MAME.");
+        try(ZipFile z=new ZipFile(rom)){
+            int n=0;long bytes=0;List<String> names=new ArrayList<>();
+            Enumeration<? extends ZipEntry> en=z.entries();byte[] buf=new byte[8192];int bad=0;
+            while(en.hasMoreElements()){ZipEntry e=en.nextElement();if(e.isDirectory())continue;
+                n++;bytes+=Math.max(0,e.getSize());
+                if(names.size()<24)names.add(e.getName()+" · "+e.getSize()+" B · CRC "+Long.toHexString(e.getCrc()));
+                try(InputStream in=z.getInputStream(e)){while(in.read(buf)>0){}}catch(ZipException ze){bad++;}
+            }
+            sb.append("\nEntradas ROM: ").append(n).append(" · sin comprimir ").append(bytes/1024).append(" KB");
+            sb.append("\nCRC interno: ").append(bad==0?"✓ íntegro":"⚠ "+bad+" entrada(s) dañada(s)");
+            sb.append("\nDiagnóstico romset: ");
+            if(n==0)sb.append("vacío, no abre.");
+            else if(bad>0)sb.append("ZIP dañado o hack con CRC distinto; reimporta o prueba tolerancia.");
+            else if(miss!=null)sb.append("incompleto para este núcleo: falta padre/BIOS, típico de set nuevo/clon sin padre.");
+            else if(parent!=null)sb.append("clon con padre presente; si falla, puede ser romset de otra versión.");
+            else sb.append("estructura íntegra; si el núcleo no abre, sospecha romset viejo/nuevo distinto a MAME 2003-Plus/FBNeo y prueba el otro núcleo.");
+            sb.append("\n\nEntradas (primeras ").append(names.size()).append("):");
+            for(String x:names)sb.append("\n• ").append(x);
+        }catch(Exception e){
+            sb.append("\nNo es ZIP legible: ").append(e.getMessage());
+            if(rom.getName().toLowerCase(Locale.ROOT).endsWith(".7z"))
+                sb.append("\nImporta el .7z desde ☰ y se convierte a ZIP de set.");
+        }
+        sb.append("\n\nNota honesta: sin base completa de MAME/FBNeo en la app no se certifica versión exacta del romset; esto diagnostica integridad, padre/BIOS, clon y hack probable.");
+        return sb.toString();
+    }
 }

@@ -23,6 +23,32 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.6.0
+
+- **Compatibilidad por núcleo con historial**: arranques, FPS y fallos de
+  autoguardado por juego; recomendación MAME/FBNeo y cuarentena del
+  autoguardado que crashea (se renombra, no se borra; estados manuales intactos).
+- **Biblioteca**: metadatos (género/año/fabricante/jugadores/orientación/
+  control/sistema CPS-1/CPS-2/CPS-3/Neo Geo/PGM/Irem/Psikyo), filtros,
+  colecciones/etiquetas, duplicados por contenido, ocultar clones, carpeta
+  simple, cuadrícula TV 1/2/3 columnas y navegación con mando.
+- **Rominfo y diagnóstico**: entradas/CRC, clon/padre/BIOS, hack probable,
+  romset viejo/nuevo, tolerancia hack y vista previa con carátula/estados.
+  Importa `.7z` convirtiéndolo a ZIP de set. Sin ROMs/BIOS incluidos.
+- **Controles**: presets pelea/twin-stick/trackball/spinner/analógico,
+  autofire por botón, vibración al meter moneda, P1/P2 táctil, BURST 4x
+  mantenido, macros/combos grabables y mapeo de mando físico.
+- **Pantalla**: orientación bloqueable por juego, aspecto original/4:3/
+  estirar/entero, Scale2x y scanlines verticales.
+- **Clips**: MP4 10/30/60 s con audio AAC si el teléfono lo permite (si no,
+  video y aviso), GIF 5 s, captura con marco/filtro y compartir.
+- **Cheats/DIP**: buscar, favoritos, recordar activados y aviso honesto por núcleo.
+- **Multijugador**: espectador, chat rápido, delay de entrada, diagnóstico
+  de red WiFi/VPN/CGNAT y puertos.
+- **Rendimiento y respaldo**: perfil por juego con aviso FPS bajo; respaldo
+  completo/incremental, verificar ZIP, restaurar un juego y WebDAV incremental.
+- Doble atrás para salir. Misma firma que v1.5.1: instala encima.
+
 ## v1.5.1
 
 - **↺ Reiniciar juego visible**: arriba del menú en juego (☰), justo tras

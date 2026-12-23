@@ -87,6 +87,35 @@ public class ArcadeLogicTest {
         ok(!abierta.locked() && !abierta.roomName.contains("|"), "sala abierta nombre saneado");
         ok(abierta.validate(new String[]{"123456","mslug.zip","3","1.5.0","abc",""}) == null, "sala abierta entra");
         ok(sala.inviteText().contains("Sala de Brandon") && !sala.inviteText().contains("secreto"), "invitación sin contraseña");
+        // v1.6 ArcadePlus
+        ok(ArcadePlus.meta("mslug","")!=null&&ArcadePlus.meta("mslug","").genre.equals("Acción"),"meta builtin");
+        ok(ArcadePlus.meta("desconocido","")==null,"meta sin datos");
+        String merged=ArcadePlus.mergeMeta("","juego1,Mi Juego,Pelea,2000,SNK,2,Horizontal,6,Palanca");
+        ok(ArcadePlus.metaCount(merged)==1&&ArcadePlus.metaMatches(ArcadePlus.meta("juego1",merged),"Género:Pelea"),"meta csv");
+        ok(ArcadePlus.tags("Pelea, 90s, Pelea").size()==2,"tags");
+        ok(ArcadePlus.recommend("10,10,0,600,10","10,5,2,300,10",true).contains("MAME"),"compat recomienda");
+        ok(ArcadePlus.compatLine("MAME","2,2,0,120,2").contains("FPS"),"compat fps");
+        Map<String,String> prints=new HashMap<>();prints.put("a.zip","x");prints.put("b.zip","x");prints.put("c.zip","y");
+        ok(ArcadePlus.duplicateGroups(prints).size()==1,"duplicados");
+        File z1=new File(dir,"uno.zip"),z2=new File(dir,"otro.zip");
+        for(File z:new File[]{z1,z2})try(java.util.zip.ZipOutputStream zo=new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(z))){
+            zo.putNextEntry(new java.util.zip.ZipEntry("rom.bin"));zo.write(new byte[]{1,2,3});zo.closeEntry();}
+        ok(ArcadePlus.fingerprint(z1).equals(ArcadePlus.fingerprint(z2)),"huella zip mismo contenido");
+        ok(ArcadePlus.cheatMatches("Vidas:: ABC","vidas",false,new HashSet<>()),"cheat buscar");
+        ok(ArcadePlus.classifyIp("192.168.1.5").contains("WiFi"),"ip wifi");
+        ok(ArcadePlus.classifyIp("100.80.1.2").contains("VPN"),"ip vpn");
+        ok(ArcadePlus.cleanChat(" hola\n mundo ").equals("hola  mundo"),"chat limpio");
+        Map<String,String> oldM=ArcadePlus.manifest("a|1\nb|2"),newM=ArcadePlus.manifest("a|1\nb|3\nc|4");
+        ok(ArcadePlus.changedPaths(oldM,newM).size()==2,"incremental cambios");
+        ok(ArcadePlus.validBackupEntry("orange-manifest.txt")&&!ArcadePlus.validBackupEntry("../evil"),"backup valido");
+        ok(ArcadePlus.systemOf("sf2",null).equals("CPS-1"),"sistema cps1");
+        ok(ArcadePlus.systemOf("sfa3",null).equals("CPS-2"),"sistema cps2");
+        ok(ArcadePlus.systemOf("mslug",null).equals("Neo Geo"),"sistema neogeo");
+        ok(ArcadePlus.systemOf("kov",null).equals("PGM"),"sistema pgm");
+        ok(ArcadePlus.likelyHack("kof2002b"),"hack probable");
+        ok(RomCheck.isClone("sf2ce")&&"sf2".equals(RomCheck.parentOf("sf2ce")),"clon padre");
+        ok(ArcadePlus.macroSteps("16:0;256:8;0:8")==3,"macro pasos");
+        ok(ArcadePlus.macroClean("x;y:2;1:9999").equals("1:600"),"macro limpia");
         System.out.println((total - fallos) + "/" + total + " pruebas OK");
         System.exit(fallos == 0 ? 0 : 1);
     }

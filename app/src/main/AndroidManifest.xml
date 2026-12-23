@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.zakponeck.orangearcade" android:versionCode="11" android:versionName="1.5.1">
+    package="com.zakponeck.orangearcade" android:versionCode="12" android:versionName="1.6.0">
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -24,5 +24,10 @@
         </activity>
         <activity android:name=".EmulatorActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
+    <provider android:name=".OrangeFiles"
+            android:authorities="com.zakponeck.orangearcade.files" android:exported="false"
+            android:grantUriPermissions="true">
+            
+        </provider>
     </application>
 </manifest>

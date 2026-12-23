@@ -17,6 +17,7 @@ if [ -d tests ] && command -v javac >/dev/null; then
      app/src/main/java/com/zakponeck/orangearcade/Respaldo.java \
      app/src/main/java/com/zakponeck/orangearcade/RomCheck.java \
      app/src/main/java/com/zakponeck/orangearcade/NetPlay.java \
+     app/src/main/java/com/zakponeck/orangearcade/ArcadePlus.java \
      tests/ArcadeLogicTest.java "$WORK/tests/src/com/zakponeck/orangearcade/"
   javac -encoding UTF-8 -d "$WORK/tests/out" "$WORK/tests/src/com/zakponeck/orangearcade/"*.java
   java -cp "$WORK/tests/out" com.zakponeck.orangearcade.ArcadeLogicTest
@@ -105,6 +106,13 @@ if [ -f "$WORK/fbneo-libs/LICENSE.md" ]; then
   cp "$WORK/fbneo-libs/LICENSE.md" app/src/main/assets/LICENSE-FBNeo.txt || true
 fi
 
+# 7z: Commons Compress + XZ (Apache-2.0 / dominio público XZ), solo importar .7z
+mkdir -p "$WORK/jars"
+[ -f "$WORK/jars/commons-compress.jar" ] || curl -fsSL -o "$WORK/jars/commons-compress.jar" \
+  https://repo1.maven.org/maven2/org/apache/commons/commons-compress/1.26.2/commons-compress-1.26.2.jar
+[ -f "$WORK/jars/xz.jar" ] || curl -fsSL -o "$WORK/jars/xz.jar" \
+  https://repo1.maven.org/maven2/org/tukaani/xz/1.9/xz-1.9.jar
+
 # 2) Recursos + Java -> dex
 BT="$ANDROID_HOME/build-tools/35.0.0"; PLATFORM="$ANDROID_HOME/platforms/android-35/android.jar"
 rm -rf "$WORK/classes" "$WORK/gen"; mkdir -p "$WORK/classes"
@@ -113,8 +121,8 @@ rm -rf "$WORK/classes" "$WORK/gen"; mkdir -p "$WORK/classes"
   --manifest app/src/main/AndroidManifest.xml -A app/src/main/assets "$WORK/res.zip" \
   --java "$WORK/gen" --min-sdk-version 24 --target-sdk-version 35
 find app/src/main/java "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
-javac -encoding UTF-8 -source 17 -target 17 -cp "$PLATFORM" -d "$WORK/classes" @"$WORK/sources.txt"
-"$BT/d8" --lib "$PLATFORM" --min-api 24 --output "$WORK" $(find "$WORK/classes" -name '*.class')
+javac -encoding UTF-8 -source 17 -target 17 -cp "$PLATFORM:$WORK/jars/commons-compress.jar:$WORK/jars/xz.jar" -d "$WORK/classes" @"$WORK/sources.txt"
+"$BT/d8" --lib "$PLATFORM" --min-api 24 --output "$WORK" $(find "$WORK/classes" -name '*.class') "$WORK/jars/commons-compress.jar" "$WORK/jars/xz.jar"
 
 # 3) Empaquetar (resources.arsc sin comprimir; .so comprimidas y extraídas
 #    al instalar con extractNativeLibs=true), alinear y firmar

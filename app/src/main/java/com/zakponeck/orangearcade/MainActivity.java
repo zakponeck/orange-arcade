@@ -20,12 +20,12 @@ import java.util.*;
 import java.util.zip.*;
 
 public class MainActivity extends Activity {
-    static final int REQ_IMPORT=1, REQ_SCAN=2, REQ_COVER=3, REQ_EXPORT=4, REQ_IMPORT_ZIP=5, REQ_IMPORT_HI=6;
+    static final int REQ_IMPORT=1, REQ_SCAN=2, REQ_COVER=3, REQ_EXPORT=4, REQ_IMPORT_ZIP=5, REQ_IMPORT_HI=6, REQ_VERIFY_ZIP=7;
     String exportText; File hiTarget;
-    static final String[] EXT={".zip",".chd"}; // sets arcade: el ZIP va intacto, su nombre es el set; CHD = disco
+    static final String[] EXT={".zip",".chd",".7z"}; // sets arcade: el ZIP va intacto, su nombre es el set; CHD = disco
     List<File> games=new ArrayList<>(), shown=new ArrayList<>();
     String filter="Todos"; File coverTarget;
-    EditText search; ListView list; TextView status; SharedPreferences prefs;
+    EditText search; GridView list; TextView status; SharedPreferences prefs;
     BaseAdapter adapter; GradientDrawable rowBg,rowBgHi,playBg; final Map<String,Bitmap> coverCache=new LinkedHashMap<String,Bitmap>(64,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,Bitmap> e){return size()>48;}};
     FrameLayout frame; LinearLayout content, drawer, drawerCol;
     boolean drawerOpen; int drawerW; ValueAnimator drawerAnim;
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     }
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
     String versionName(){ try{ return getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
-        catch(Exception e){ return "1.5.0"; } }
+        catch(Exception e){ return "1.6.0"; } }
     // Premium compacto: superficies oscuras neutras, el acento solo en texto/borde fino
     static int mix(int a,int b,float t){
         return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*t),
@@ -110,8 +110,13 @@ public class MainActivity extends Activity {
         content.addView(searchRow);
         status=new TextView(this); status.setTextColor(MUTED); status.setTextSize(12);
         status.setPadding(dp(4),dp(7),dp(4),dp(5)); content.addView(status);
-        list=new ListView(this); list.setDividerHeight(dp(6));
-        list.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        list=new GridView(this); list.setFocusable(true); list.setFocusableInTouchMode(false);
+        list.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        int cols=prefs.getBoolean("simple_folder",false)?1:
+            getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            ?(getResources().getDisplayMetrics().widthPixels>dp(900)?3:2):1;
+        list.setNumColumns(cols); list.setHorizontalSpacing(dp(6)); list.setVerticalSpacing(dp(6));
+        list.setSelector(round(surfaceHi(),dp(16),accentSoft()));
         list.setFastScrollEnabled(true); list.setClipToPadding(false); list.setPadding(0,0,0,dp(6));
         list.setOnItemClickListener((p,v,i,id)->play(shown.get(i)));
         list.setOnItemLongClickListener((p,v,i,id)->{ gameMenu(shown.get(i)); return true; });
@@ -150,6 +155,13 @@ public class MainActivity extends Activity {
             startActivityForResult(i,REQ_SCAN); });
         drawerItem("🕹  Todos los juegos",v->{filter="Todos"; refresh();});
         drawerItem("★  Favoritos",v->{filter="★ Favoritos"; refresh();});
+        drawerItem("🧭  Filtros y colecciones",v->libraryFilters());
+        drawerItem("🧠  Compatibilidad por juego",v->compatList());
+        drawerItem("♻  Duplicados por contenido",v->duplicates());
+        drawerItem("📡  Diagnóstico de red",v->netDiagnostic());
+        drawerItem("📁  Carpeta simple / cuadrícula",v->simpleFolderToggle());
+        drawerItem("👥  Ocultar clones",v->hideClonesToggle());
+        drawerItem("🎮  Mapeo de mando / navegación",v->keymapMenu());
         drawerItem("🧩  BIOS y sets que faltan",v->faltantes());
         drawerItem("☁  Sync y respaldo",v->syncDialog());
         drawerSection("JUGAR");
@@ -197,7 +209,7 @@ public class MainActivity extends Activity {
         b.setPadding(dp(10),0,dp(10),0); b.setMinHeight(dp(48));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));
         lp.setMargins(0,dp(1),0,dp(1)); b.setLayoutParams(lp);
-        b.setOnClickListener(v->{ setDrawer(false,true); l.onClick(v); });
+        b.setFocusable(true); b.setOnClickListener(v->{ setDrawer(false,true); l.onClick(v); });
         drawerCol.addView(b); return b;
     }
     // tx=-drawerW cerrado, tx=0 abierto; el contenido se desplaza y encoge igual.
@@ -230,7 +242,9 @@ public class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(drawerOpen){ setDrawer(false,true); return; }
-        super.onBackPressed();
+        long now=System.currentTimeMillis();
+        if(now-lastBack<2000)super.onBackPressed();
+        else{lastBack=now;toast("Pulsa atrás otra vez para salir");}
     }
     // Deslizar desde el borde izquierdo abre; deslizar a la izquierda cierra.
     @Override public boolean dispatchTouchEvent(MotionEvent e){
@@ -310,14 +324,29 @@ public class MainActivity extends Activity {
         new Thread(()->{ Object[] r=scanLibrary();
             runOnUiThread(()->{ if(gen==scanGen)applyScan(r); }); }).start();
     }
+    ArcadePlus.Meta meta(File f){ return ArcadePlus.meta(base(f),prefs.getString("meta_csv","")); }
+    String tags(File f){ return prefs.getString("tags_"+f.getName(),""); }
     void applyFilter(){
         String q=search==null?"":search.getText().toString().toLowerCase(Locale.ROOT).trim();
         shown.clear();
         for(File f:games){
+            if(prefs.getBoolean("hide_clones",false)&&RomCheck.isClone(base(f))) continue;
             if(filter.equals("★ Favoritos")&&!prefs.getBoolean("fav_"+f.getName(),false)) continue;
-            if(!q.isEmpty()&&!f.getName().toLowerCase(Locale.ROOT).contains(q)) continue;
+            if(filter.startsWith("Colección:")&&!ArcadePlus.tags(tags(f)).contains(filter.substring(10))) continue;
+            if(!filter.equals("Todos")&&!filter.equals("★ Favoritos")&&!filter.startsWith("Colección:")
+                &&!ArcadePlus.metaMatches(meta(f),filter)) continue;
+            ArcadePlus.Meta mt=meta(f);
+            String hay=(f.getName()+" "+(mt==null?"":mt.line())+" "+tags(f)).toLowerCase(Locale.ROOT);
+            if(!q.isEmpty()&&!hay.contains(q)) continue;
             shown.add(f);
         }
+        String sort=prefs.getString("lib_sort","nombre");
+        if(sort.equals("tiempo"))shown.sort((a,b)->Long.compare(prefs.getLong("time_"+b.getName(),0),prefs.getLong("time_"+a.getName(),0)));
+        else if(sort.equals("recientes"))shown.sort((a,b)->Long.compare(b.lastModified(),a.lastModified()));
+        else if(sort.equals("nunca"))shown.sort((a,b)->{
+            long ta=prefs.getLong("time_"+a.getName(),0),tb=prefs.getLong("time_"+b.getName(),0);
+            int c=Long.compare(ta,tb);return c!=0?c:a.getName().compareToIgnoreCase(b.getName());});
+        else shown.sort((a,b)->a.getName().compareToIgnoreCase(b.getName()));
         boolean hiVisible=false;
         if(highlightName!=null) for(File f:shown)
             if(f.getName().equalsIgnoreCase(highlightName))hiVisible=true;
@@ -379,10 +408,14 @@ public class MainActivity extends Activity {
                     :RomCheck.isBios(base(f))?"🧩 BIOS/padre":"ARCADE";
                 String miss=missingCache.get(f.getName());
                 Long sz=sizeCache.get(f.getName());
+                ArcadePlus.Meta mt=meta(f);
                 meta.setText((hi?"✓ recién importado · ":"")+badge+" · "+((sz==null?0:sz)/1024)
                     +" KB · estados "+states+"/10 · "+mins+" min"
-                    +(miss!=null?" · ⚠ falta "+miss+".zip":""));
-                play.setContentDescription("Jugar "+base(f));
+                    +(miss!=null?" · ⚠ falta "+miss+".zip":"")
+                    +(prefs.getBoolean("simple_folder",false)?"":
+                    "\n"+ArcadePlus.systemOf(base(f),mt)+" · "+(mt==null?"Sin datos de metadatos":mt.line()))
+                    +(tags(f).isEmpty()?"":" · 🏷 "+tags(f)));
+                play.setFocusable(true); play.setContentDescription("Jugar "+base(f));
                 play.setOnClickListener(x->play(f));
                 return v;
             }
@@ -439,6 +472,9 @@ public class MainActivity extends Activity {
             return;
         }
         String miss=RomCheck.missingFor(f,romsDir());
+        if(miss!=null&&prefs.getBoolean("hack_tolerant",false)){
+            toast("⚠ Tolerancia hack: abro aunque falte "+miss+".zip");playNet(f,null,null,null);return;
+        }
         if(miss!=null){
             sheet("⚠ Falta "+miss+".zip","Este juego necesita "+miss+".zip (BIOS/set padre) junto a los juegos "
                 +"y no lo tienes importado. Sin eso MAME no abre. La app no incluye ni descarga BIOS: impórtala tú desde ☰ → Importar ROMs / ZIP.",
@@ -451,7 +487,7 @@ public class MainActivity extends Activity {
     }
     void verifyRom(File f){
         toast("Verificando "+f.getName()+"…");
-        new Thread(()->{ String msg=RomCheck.summary(f,romsDir());
+        new Thread(()->{ String msg=RomCheck.romInfo(f,romsDir())+"\n\nSistema: "+ArcadePlus.systemOf(base(f),meta(f))+"\n"+compatText(f);
             prefs.edit().putBoolean("ach_verify",true).apply();
             runOnUiThread(()->sheet("🔍 "+f.getName(),msg,null,null)); }).start();
     }
@@ -589,6 +625,8 @@ public class MainActivity extends Activity {
         Intent i=new Intent(this,EmulatorActivity.class);
         i.putExtra("rom",f.getAbsolutePath()); i.putExtra("snes",true); // 6 botones arcade
         i.putExtra("core",prefs.getString("core_"+base(f),"mame"));
+        i.putExtra("spectator",prefs.getBoolean("net_spectator_next",false));
+        prefs.edit().putBoolean("net_spectator_next",false).apply();
         if(mode!=null){ prefs.edit().putBoolean("ach_multi",true).apply(); i.putExtra("net_mode",mode); i.putExtra("net_code",code); i.putExtra("net_players",players);
             if(ip!=null)i.putExtra("net_ip",ip);
             if(room!=null)i.putExtra("net_room",room);
@@ -640,7 +678,8 @@ public class MainActivity extends Activity {
                 "🏆 Torneo con este juego","🔍 Verificar ROMset/BIOS","Exportar .sav",
                 "🎮 Perfil de controles: "+("juego".equals(prefs.getString("pad_profile_"+base(f),"global"))
                     ?"solo este juego":"global"),
-                "🏅 RA local de este juego",
+                "🏅 RA local de este juego","🧠 Ficha de compatibilidad","🏷 Colección / etiquetas",
+                "⚡ Perfil de rendimiento","🧾 Metadatos de este juego","🔎 Rominfo / diagnóstico","🖼 Vista previa",
                 "Borrar juego (conserva estados)","Créditos y licencias"},w->{
                 if(w==0)play(f);
                 else if(w==1)multiMenu(f);
@@ -656,7 +695,13 @@ public class MainActivity extends Activity {
                     toast(aJuego?"🎮 Perfil solo para "+base(f)+": edítalo dentro del juego (☰ → Editar controles)"
                                 :"🎮 Perfil global para todos los juegos"); }
                 else if(w==10)raLocal(f);
-                else if(w==11)confirmDelete(f);
+                else if(w==11)compatSheet(f);
+                else if(w==12)tagEditor(f);
+                else if(w==13)perfProfile(f);
+                else if(w==14)metaEditor(f);
+                else if(w==15)romInfo(f);
+                else if(w==16)preview(f);
+                else if(w==17)confirmDelete(f);
                 else credits();
             });
     }
@@ -670,7 +715,7 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME desde ☰ → Importar y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
-            "v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
+            "v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
             "botones pequeños sin cuadros naranjas y el ZIP importado se muestra resaltado en la biblioteca. "+
             "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
             "CHD, samples y artwork importables, lightgun, volante, Tate, overlays, DIP/servicio, "+
@@ -731,7 +776,7 @@ public class MainActivity extends Activity {
         int idx=-1;
         for(int i=0;i<shown.size();i++)
             if(shown.get(i).getName().equalsIgnoreCase(highlightName))idx=i;
-        if(idx>=0){ final int at=idx; list.post(()->list.setSelectionFromTop(at,dp(6))); }
+        if(idx>=0){ final int at=idx; list.post(()->list.setSelection(at)); }
         StringBuilder names=new StringBuilder(); boolean bios=false;
         for(int i=0;i<Math.min(3,importedNames.size());i++){
             if(i>0)names.append(", ");
@@ -780,6 +825,9 @@ public class MainActivity extends Activity {
                         else if(req==REQ_COVER){ importCover(u); n++; }
                         else if(req==REQ_IMPORT_ZIP){
                             try(InputStream in=getContentResolver().openInputStream(u)){sync.readBackup(in);} n++;
+                        } else if(req==REQ_VERIFY_ZIP){
+                            String msg; try(InputStream in=getContentResolver().openInputStream(u)){msg=sync.verifyBackup(in);}
+                            runOnUiThread(()->sheet("✓ Verificar respaldo",msg,null,null)); n++;
                         } else n+=importUri(u);
                     }
                 }catch(Exception e){ err=e.getMessage(); }
@@ -805,6 +853,12 @@ public class MainActivity extends Activity {
         String name=displayName(u);
         try(InputStream in=getContentResolver().openInputStream(u)){
             String low=name.toLowerCase(Locale.ROOT);
+            if(low.endsWith(".csv")&&(low.contains("meta")||low.contains("arcade"))){
+                ByteArrayOutputStream bos=new ByteArrayOutputStream(); copy(in,bos);
+                String merged=ArcadePlus.mergeMeta(prefs.getString("meta_csv",""),
+                    new String(bos.toByteArray(),StandardCharsets.UTF_8));
+                prefs.edit().putString("meta_csv",merged).apply(); return 1;
+            }
             if(low.equals("cheat.dat")||low.equals("hiscore.dat")){
                 File dir=new File(getFilesDir(),"system"); dir.mkdirs();
                 try(OutputStream o=new FileOutputStream(new File(dir,low))){copy(in,o);}
@@ -816,6 +870,7 @@ public class MainActivity extends Activity {
             if(low.contains("artwork")&&(low.endsWith(".zip")||isImage(name))){
                 File dir=new File(getFilesDir(),"system/artwork"); dir.mkdirs();
                 try(OutputStream o=new FileOutputStream(new File(dir,safe(name)))){copy(in,o);} return 1; }
+            if(low.endsWith(".7z")){ return import7z(name,in); }
             if(low.endsWith(".chd")){ saveRom(name,in); return 1; }
             if(low.endsWith(".zip")){ saveRom(name,in); return 1; } // set intacto
             if(isRom(name)){ saveRom(name,in); return 1; }
@@ -868,7 +923,7 @@ public class MainActivity extends Activity {
             while(c.moveToNext()){
                 String id=c.getString(0), name=c.getString(1), mime=c.getString(2);
                 if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) n+=scanDoc(tree,id,depth+1);
-                else if(name!=null&&(isRom(name)||name.toLowerCase(Locale.ROOT).endsWith(".zip")||isImage(name))){
+                else if(name!=null&&(isRom(name)||name.toLowerCase(Locale.ROOT).endsWith(".zip")||name.toLowerCase(Locale.ROOT).endsWith(".7z")||isImage(name))){
                     Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);
                     try{ n+=importUri(doc); }catch(Exception ignored){}
                 }
@@ -877,6 +932,224 @@ public class MainActivity extends Activity {
         return n;
     }
 
+    // ---------- v1.6 biblioteca/compatibilidad/red ----------
+    void libraryFilters(){
+        List<String> items=new ArrayList<>(Arrays.asList("🕹 Todos","★ Favoritos","Sin datos",
+            "↕ Orden: "+prefs.getString("lib_sort","nombre"),"🧾 Importar metadatos CSV"));
+        for(String field:new String[]{"Sistema","Género","Año","Fabricante","Jugadores","Orientación","Control"})
+            items.add("Filtro · "+field);
+        TreeSet<String> cols=new TreeSet<>();
+        for(File f:games)cols.addAll(ArcadePlus.tags(tags(f)));
+        for(String c:cols)items.add("🏷 Colección: "+c);
+        sheet("🧭 Filtros y colecciones","Filtro actual: "+filter+
+            "\nMetadatos propios importados: "+ArcadePlus.metaCount(prefs.getString("meta_csv",""))+
+            " sets. CSV: set,título,género,año,fabricante,jugadores,orientación,botones,control. "+
+            "Sin datos no se inventa: sale como Sin datos.",
+            items.toArray(new String[0]),w->{
+                String it=items.get(w);
+                if(it.equals("🕹 Todos")){filter="Todos";refresh();}
+                else if(it.equals("★ Favoritos")){filter="★ Favoritos";refresh();}
+                else if(it.equals("Sin datos")){filter="Sin datos";refresh();}
+                else if(it.startsWith("↕ Orden"))sortPicker();
+                else if(it.startsWith("🧾"))pick(REQ_IMPORT,false);
+                else if(it.startsWith("Filtro · "))metaValuePicker(it.substring(9));
+                else if(it.startsWith("🏷 Colección: ")){filter="Colección:"+it.substring(14);refresh();}
+            });
+    }
+    void sortPicker(){
+        sheet("↕ Orden de biblioteca",null,new String[]{"Nombre","Más tiempo jugado","Recientes","Nunca jugados primero"},
+            w->{prefs.edit().putString("lib_sort",new String[]{"nombre","tiempo","recientes","nunca"}[w]).apply();refresh();});
+    }
+    void metaValuePicker(String field){
+        List<String> vals=ArcadePlus.metaValues(field,prefs.getString("meta_csv",""));
+        String[] items=new String[vals.size()];
+        for(int i=0;i<vals.size();i++)items[i]=field+": "+vals.get(i);
+        sheet("🧭 "+field,null,items,w->{filter=items[w];refresh();});
+    }
+    boolean hasFbneoMain(){return new File(getApplicationInfo().nativeLibraryDir,"libfbneo.so").isFile();}
+    String compatText(File f){
+        String b=base(f);
+        return ArcadePlus.compatLine("MAME",prefs.getString("compat_"+b+"_mame",""))+"\n"+
+            ArcadePlus.compatLine("FBNeo",prefs.getString("compat_"+b+"_fbneo",""))+"\n\n"+
+            "Recomendación: "+ArcadePlus.recommend(prefs.getString("compat_"+b+"_mame",""),
+                prefs.getString("compat_"+b+"_fbneo",""),hasFbneoMain())+
+            "\nNúcleo elegido: "+prefs.getString("core_"+b,"mame")+
+            "\nEl historial se mide en tu teléfono: arranques, cierres al cargar autoguardado y FPS típico.";
+    }
+    void compatSheet(File f){
+        sheet("🧠 Compatibilidad · "+base(f),compatText(f),
+            new String[]{"▶ Jugar con MAME","▶ Jugar con FBNeo","↺ Borrar historial de este juego"},w->{
+                if(w==2){prefs.edit().remove("compat_"+base(f)+"_mame").remove("compat_"+base(f)+"_fbneo").apply();toast("Historial borrado");}
+                else {prefs.edit().putString("core_"+base(f),w==1?"fbneo":"mame").apply();play(f);}
+            });
+    }
+    void compatList(){
+        if(games.isEmpty()){toast("Importa primero tus ZIP");return;}
+        String[] names=new String[games.size()];
+        for(int i=0;i<games.size();i++){File f=games.get(i);
+            names[i]="🧠 "+base(f)+" · "+ArcadePlus.recommend(
+                prefs.getString("compat_"+base(f)+"_mame",""),
+                prefs.getString("compat_"+base(f)+"_fbneo",""),hasFbneoMain());}
+        sheet("🧠 Compatibilidad por juego","Historial real en tu teléfono, no publicidad de núcleos.",
+            names,w->compatSheet(games.get(w)));
+    }
+    void duplicates(){
+        toast("Calculando huellas de contenido…");
+        new Thread(()->{
+            Map<String,String> prints=new LinkedHashMap<>();
+            for(File f:games)prints.put(f.getName(),ArcadePlus.fingerprint(f));
+            Map<String,List<String>> groups=ArcadePlus.duplicateGroups(prints);
+            StringBuilder sb=new StringBuilder();
+            if(groups.isEmpty())sb.append("✓ Sin duplicados por contenido entre ").append(games.size()).append(" archivos.");
+            else for(List<String> g:groups.values()){
+                sb.append("♻ Mismo contenido:\n");
+                for(String n:g)sb.append("• ").append(n).append("\n");
+                sb.append("\n");
+            }
+            runOnUiThread(()->sheet("♻ Duplicados por contenido",
+                sb+"\nHuella por CRC de entradas del ZIP: detecta el mismo set aunque cambie el nombre del archivo. No borro nada sin que lo pidas en el menú del juego.",
+                null,null));
+        }).start();
+    }
+    void tagEditor(File f){
+        EditText e=input("Colecciones separadas por coma, ej. Pelea, Favoritos 90s");
+        e.setText(tags(f));
+        dialog("🏷 Colección / etiquetas · "+base(f),
+            "Se guarda en tu teléfono y aparece en ☰ → Filtros y colecciones.",e,"Guardar",()->{
+                prefs.edit().putString("tags_"+f.getName(),
+                    ArcadePlus.joinTags(ArcadePlus.tags(e.getText().toString()))).apply();refresh();});
+    }
+    void metaEditor(File f){
+        ArcadePlus.Meta mt=meta(f);
+        EditText e=input("título,género,año,fabricante,jugadores,orientación,botones,control");
+        if(mt!=null)e.setText(mt.title+","+mt.genre+","+mt.year+","+mt.maker+","+mt.players+","+mt.orientation+","+mt.buttons+","+mt.control);
+        dialog("🧾 Metadatos · "+base(f),
+            mt==null?"Sin datos todavía. Escribe los datos o importa un CSV de metadatos.":
+            "Actual: "+mt.line(),e,"Guardar",()->{
+                String line=base(f)+","+e.getText().toString().trim();
+                if(ArcadePlus.parseMeta(line)==null){toast("Formato: título,género,año,fabricante,jugadores,orientación,botones,control");return;}
+                prefs.edit().putString("meta_csv",ArcadePlus.mergeMeta(
+                    prefs.getString("meta_csv",""),line)).apply();refresh();});
+    }
+    void perfProfile(File f){
+        String cur=prefs.getString("perf_"+base(f),"auto,auto,1");
+        sheet("⚡ Rendimiento · "+base(f),"Actual: "+cur+
+            "\nPerfil por juego: frameskip, filtro y velocidad se guardan y aplican al abrir. "+
+            "Si FPS cae, la app sugiere núcleo/filtro ligero según tu historial.",
+            new String[]{"Auto (recomendado)","Fluido: frameskip 1 + filtro ligero","Calidad: sin frameskip + shader guardado",
+                "Ahorro: frameskip 2 + sin shader","Velocidad 0.5x","Velocidad 1x","Velocidad 2x"},w->{
+                String[] p=cur.split(","); if(p.length<3)p=new String[]{"auto","auto","1"};
+                if(w==0)p=new String[]{"auto","auto",p[2]};
+                else if(w==1)p=new String[]{"1","3",p[2]};
+                else if(w==2)p=new String[]{"0","auto",p[2]};
+                else if(w==3)p=new String[]{"2","0",p[2]};
+                else p[2]=new String[]{"0.5","1","2"}[w-4];
+                prefs.edit().putString("perf_"+base(f),p[0]+","+p[1]+","+p[2]).apply();
+                toast("⚡ Perfil guardado para "+base(f));
+            });
+    }
+    void simpleFolderToggle(){
+        boolean on=!prefs.getBoolean("simple_folder",false);
+        prefs.edit().putBoolean("simple_folder",on).apply();
+        toast(on?"📁 Carpeta simple: lista de 1 columna, sin metadatos en fila":"📁 Cuadrícula normal con metadatos");
+        recreate();
+    }
+    void hideClonesToggle(){
+        boolean on=!prefs.getBoolean("hide_clones",false);
+        prefs.edit().putBoolean("hide_clones",on).apply();
+        toast(on?"👥 Clones ocultos (solo padres)":"👥 Clones visibles");
+        refresh();
+    }
+    void romInfo(File f){
+        toast("Leyendo rominfo…");
+        new Thread(()->{
+            String msg=RomCheck.romInfo(f,romsDir())+"\n\nSistema: "+ArcadePlus.systemOf(base(f),meta(f))+
+                "\nMetadatos: "+(meta(f)==null?"Sin datos":meta(f).line())+"\n\n"+compatText(f);
+            runOnUiThread(()->sheet("🔎 Rominfo · "+base(f),msg,
+                new String[]{"▶ Jugar","▶ Jugar con el otro núcleo",
+                    (prefs.getBoolean("hack_tolerant",false)?"○ ":"● ")+"Tolerancia hack/romset distinto"},w->{
+                    if(w==0)play(f);
+                    else if(w==1){String cur=prefs.getString("core_"+base(f),"mame");
+                        prefs.edit().putString("core_"+base(f),cur.equals("fbneo")?"mame":"fbneo").apply();play(f);}
+                    else {boolean on=!prefs.getBoolean("hack_tolerant",false);
+                        prefs.edit().putBoolean("hack_tolerant",on).apply();
+                        toast(on?"⚠ Tolerancia hack activada: abre aunque falte padre/BIOS o CRC distinto":"Tolerancia hack apagada");
+                        romInfo(f);}
+                }));
+        }).start();
+    }
+    void preview(File f){
+        LinearLayout col=new LinearLayout(this);col.setOrientation(LinearLayout.VERTICAL);
+        ImageView img=new ImageView(this);img.setImageBitmap(cover(f));
+        img.setAdjustViewBounds(true);col.addView(img,new LinearLayout.LayoutParams(-1,dp(260)));
+        File states=new File(getFilesDir(),"states/"+base(f));
+        File[] thumbs=states.listFiles((d,n)->n.endsWith(".png"));
+        if(thumbs!=null)for(File t:thumbs){
+            Bitmap b=BitmapFactory.decodeFile(t.getAbsolutePath());if(b==null)continue;
+            TextView tv=new TextView(this);tv.setText("Estado "+t.getName());tv.setTextColor(CREAM);col.addView(tv);
+            ImageView iv=new ImageView(this);iv.setImageBitmap(b);iv.setAdjustViewBounds(true);
+            col.addView(iv,new LinearLayout.LayoutParams(-1,dp(180)));
+        }
+        TextView info=new TextView(this);info.setTextColor(CREAM);
+        info.setText(ArcadePlus.systemOf(base(f),meta(f))+" · "+(meta(f)==null?"Sin datos":meta(f).line())+
+            "\n"+compatText(f));
+        col.addView(info);
+        dialogView("🖼 Vista previa · "+base(f),null,col,"▶ Jugar",()->play(f));
+    }
+    int import7z(String name,InputStream in) throws IOException {
+        File tmp=new File(getCacheDir(),safe(name));
+        try(OutputStream o=new FileOutputStream(tmp)){copy(in,o);}
+        String set=base(new File(name));
+        File out=new File(romsDir(),safe(set)+".zip");
+        int count=0;
+        try(org.apache.commons.compress.archivers.sevenz.SevenZFile seven=
+                new org.apache.commons.compress.archivers.sevenz.SevenZFile(tmp);
+            ZipOutputStream z=new ZipOutputStream(new FileOutputStream(out))){
+            org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry e;
+            byte[] buf=new byte[8192];
+            while((e=seven.getNextEntry())!=null){
+                if(e.isDirectory())continue;
+                String entry=e.getName().replace("\\","/");
+                String leaf=entry.substring(entry.lastIndexOf('/')+1);
+                if(leaf.toLowerCase(Locale.ROOT).endsWith(".zip")){
+                    File nested=new File(romsDir(),safe(leaf));
+                    try(OutputStream o=new FileOutputStream(nested)){
+                        int n;while((n=seven.read(buf))>0)o.write(buf,0,n);
+                    }
+                    importedNames.add(nested.getName());count++;continue;
+                }
+                z.putNextEntry(new ZipEntry(leaf));
+                int n;while((n=seven.read(buf))>0)z.write(buf,0,n);
+                z.closeEntry();count++;
+            }
+        }finally{tmp.delete();}
+        if(count==0){out.delete();return 0;}
+        if(out.length()>22)importedNames.add(out.getName());else out.delete();
+        return count;
+    }
+    void keymapMenu(){
+        sheet("🎮 Mapeo de mando / navegación",
+            "Biblioteca/TV: D-pad mueve foco, A entra, L1/R1 página, Y buscar, X filtros, atrás dos veces sale.\n"+
+            "En juego: elige un botón arcade y pulsa la tecla/botón físico que quieres asignarle.",
+            new String[]{"Asignar A","Asignar B","Asignar X","Asignar Y","Asignar L","Asignar R",
+                "Asignar COIN","Asignar START","↺ Borrar mapeo personalizado"},w->{
+                int[] ids={8,0,9,1,10,11,2,3};
+                if(w<ids.length){keymapCapture=ids[w];toast("Pulsa ahora el botón físico para asignarlo");}
+                else{SharedPreferences.Editor e=prefs.edit();
+                    for(String k:new ArrayList<>(prefs.getAll().keySet()))if(k.startsWith("keymap_"))e.remove(k);
+                    e.apply();toast("Mapeo restablecido");}
+            });
+    }
+    void netDiagnostic(){
+        String ip=NetPlay.localIp();
+        sheet("📡 Diagnóstico de red",ArcadePlus.classifyIp(ip)+
+            "\n\nPuertos sala: UDP "+NetPlay.UDP_PORT+" y TCP "+NetPlay.TCP_PORT+
+            "; descubrimiento UDP "+NetPlay.DISCOVERY_PORT+
+            ".\nMisma WiFi: buscar salas cercanas. Otra casa: misma VPN en ambos y entrar por IP virtual. "+
+            "Internet directo solo con puertos reenviados; CGNAT puede bloquearlo aunque el código sea correcto."+
+            "\n\nRetardo de entrada actual: "+prefs.getInt("net_delay",2)+" frames (se cambia dentro del juego ☰ → Multijugador).",
+            new String[]{"👥 Multijugador WiFi"},w->multiMenu(null));
+    }
     // ---------- 🎨 Cabina: skins y shaders ----------
     void cabinetMenu(){
         sheet("🎨 Cabina","Skin actual: "+Cabinet.SKIN_NAMES[prefs.getInt("skin",0)]
@@ -910,12 +1183,17 @@ public class MainActivity extends Activity {
             +"en el router, y con CGNAT puede no funcionar: la ruta segura es VPN (ej. Tailscale) en ambos.",
             new String[]{"🏠 Crear sala (soy P1)","📡 Buscar salas cercanas",
                 "🔑 Unirme con código de sala","🌐 Unirme por IP / VPN",
+                "👁 Unirme como espectador","📡 Diagnóstico de red",
                 "❓ Ayuda: internet, VPN y CGNAT"},w->{
                 if(w==0){ if(f!=null)createRoom(f); else pickGame(g->createRoom(g)); }
                 else if(w==1)joinNearby(f);
                 else if(w==2)joinByCode(f);
                 else if(f!=null&&w==3)joinByIp(f);
                 else if(w==3)pickGame(g->joinByIp(g));
+                else if(w==4){ prefs.edit().putBoolean("net_spectator_next",true).apply();
+                    toast("👁 Espectador: elige sala cercana; miras sin jugar");
+                    joinNearby(f); }
+                else if(w==5)netDiagnostic();
                 else sheet("❓ Internet, VPN y CGNAT",
                     "Sin servidor central, los teléfonos deben alcanzarse entre sí.\n\n"
                     +"• Misma casa/WiFi: crea sala y el otro toca Buscar salas cercanas.\n"
@@ -1462,6 +1740,19 @@ public class MainActivity extends Activity {
 
     // Al volver de un juego: tiempo/estados al día sin perder scroll (adapter reciclado);
     // se salta el primer onResume tras onCreate para no escanear dos veces.
+    long lastBack=0; int keymapCapture=-1;
+    @Override public boolean onKeyDown(int code,KeyEvent ev){
+        if(keymapCapture>=0){
+            prefs.edit().putInt("keymap_"+code,keymapCapture).apply();
+            toast("🎮 Mando mapeado: tecla "+code+" → botón arcade "+keymapCapture);
+            keymapCapture=-1;return true;
+        }
+        if(code==KeyEvent.KEYCODE_BUTTON_L1){list.setSelection(Math.max(0,list.getFirstVisiblePosition()-12));return true;}
+        if(code==KeyEvent.KEYCODE_BUTTON_R1){list.setSelection(Math.min(Math.max(0,shown.size()-1),list.getFirstVisiblePosition()+12));return true;}
+        if(code==KeyEvent.KEYCODE_BUTTON_Y){search.requestFocus();return true;}
+        if(code==KeyEvent.KEYCODE_BUTTON_X){libraryFilters();return true;}
+        return super.onKeyDown(code,ev);
+    }
     @Override protected void onResume(){ super.onResume();
         updateContinue();
         if(list!=null&&created)refreshAsync(); created=true; }

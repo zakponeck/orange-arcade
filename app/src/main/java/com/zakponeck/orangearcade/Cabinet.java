@@ -26,6 +26,6 @@ public class Cabinet {
         "Suave (sin shader)", "📺 CRT (scanlines + rejilla + viñeta)",
         "🔲 LCD (rejilla de píxeles)", "〰 Scanlines suaves", "👾 Píxel perfecto",
         "🌀 Curvatura CRT (pantalla curva)", "🟢 Fósforo verde (monocromo)",
-        "🌈 Neón (color vivo + brillo)"};
+        "🌈 Neón (color vivo + brillo)", "🧱 Scale2x (píxel nítido x2)", "〰 Scanlines verticales"};
     public static int[] skin(int i) { return SKINS[Math.max(0, Math.min(SKINS.length - 1, i))]; }
 }
