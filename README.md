@@ -23,6 +23,16 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.6.3
+- 🎲 **Juego al azar** y 📊 **Estadísticas de biblioteca** en la barra
+  lateral (☰): total/jugables, favoritos, tiempo total y más jugado,
+  nunca jugados, estados, tamaño de ROMs y cuántos no tienen portada.
+  El azar sale de la vista actual (respeta búsqueda/filtro) y nunca
+  elige BIOS ni CHD sueltos.
+- Botón **✕** junto al buscador: limpia búsqueda y filtro de un toque.
+- Misma firma que v1.6.2: instala encima conservando juegos y estados.
+  Fuera de tiendas (MAME/FBNeo no comercial), sin juegos ni BIOS.
+
 ## v1.6.2
 - Cierre seguro al salir: los hilos de juego y audio se paran y se esperan
   antes de descargar el núcleo (antes una carrera podía cerrar la app al salir).

@@ -142,6 +142,16 @@ public class ArcadeLogicTest {
             zo.putNextEntry(new java.util.zip.ZipEntry("a.bin"));zo.write(1);zo.closeEntry();
         }
         ok(RomCheck.romInfo(dupZip,dir).contains("CRC interno"),"rominfo zip ok");
+        // v1.6.3 estadísticas y azar
+        ok(ArcadePlus.formatDuration(0).equals("0 min"),"duracion cero");
+        ok(ArcadePlus.formatDuration(45*60000L).equals("45 min"),"duracion minutos");
+        ok(ArcadePlus.formatDuration(125*60000L).equals("2 h 5 min"),"duracion horas");
+        ok(ArcadePlus.formatBytes(512).equals("512 B"),"bytes B");
+        ok(ArcadePlus.formatBytes(1536).equals("1.5 KB"),"bytes KB");
+        ok(ArcadePlus.formatBytes(5*1048576L).equals("5.0 MB"),"bytes MB");
+        ok(ArcadePlus.randomIndex(0,42)==-1,"azar vacio");
+        int ri=ArcadePlus.randomIndex(10,42);
+        ok(ri>=0&&ri<10&&ri==ArcadePlus.randomIndex(10,42),"azar en rango y determinista por semilla");
         System.out.println((total - fallos) + "/" + total + " pruebas OK");
         System.exit(fallos == 0 ? 0 : 1);
     }

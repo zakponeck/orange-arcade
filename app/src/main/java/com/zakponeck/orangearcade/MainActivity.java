@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     }
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
     String versionName(){ try{ return getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
-        catch(Exception e){ return "1.6.2"; } }
+        catch(Exception e){ return "1.6.3"; } }
     // Premium compacto: superficies oscuras neutras, el acento solo en texto/borde fino
     static int mix(int a,int b,float t){
         return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*t),
@@ -107,6 +107,13 @@ public class MainActivity extends Activity {
                 pendingFilter=MainActivity.this::applyFilter; ui.postDelayed(pendingFilter,180); }
             public void afterTextChanged(Editable s){} });
         searchRow.addView(search,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button clearSearch=new Button(this); clearSearch.setText("✕"); clearSearch.setAllCaps(false);
+        clearSearch.setTextColor(MUTED); clearSearch.setTextSize(15);
+        clearSearch.setContentDescription("Limpiar búsqueda y filtro");
+        clearSearch.setBackground(round(surface(),dp(14),border())); clearSearch.setPadding(0,0,0,0);
+        clearSearch.setOnClickListener(v->{ search.setText(""); filter="Todos"; highlightName=null; refresh(); });
+        LinearLayout.LayoutParams csLp=new LinearLayout.LayoutParams(dp(48),dp(48)); csLp.setMargins(dp(8),0,0,0);
+        searchRow.addView(clearSearch,csLp);
         content.addView(searchRow);
         status=new TextView(this); status.setTextColor(MUTED); status.setTextSize(12);
         status.setPadding(dp(4),dp(7),dp(4),dp(5)); content.addView(status);
@@ -156,6 +163,8 @@ public class MainActivity extends Activity {
         drawerItem("🕹  Todos los juegos",v->{filter="Todos"; refresh();});
         drawerItem("★  Favoritos",v->{filter="★ Favoritos"; refresh();});
         drawerItem("🧭  Filtros y colecciones",v->libraryFilters());
+        drawerItem("🎲  Juego al azar",v->randomGame());
+        drawerItem("📊  Estadísticas de biblioteca",v->libraryStats());
         drawerItem("🧠  Compatibilidad por juego",v->compatList());
         drawerItem("♻  Duplicados por contenido",v->duplicates());
         drawerItem("📡  Diagnóstico de red",v->netDiagnostic());
@@ -546,6 +555,43 @@ public class MainActivity extends Activity {
         }
         playNet(f,null,null,null);
     }
+    void randomGame(){
+        List<File> pool=new ArrayList<>();
+        for(File f:shown){
+            String low=f.getName().toLowerCase(Locale.ROOT);
+            if(low.endsWith(".chd")||RomCheck.isBios(base(f)))continue;
+            pool.add(f);
+        }
+        if(pool.isEmpty()){ toast("No hay juegos jugables en la vista actual; importa ROMs o limpia el filtro con ✕"); return; }
+        File f=pool.get(ArcadePlus.randomIndex(pool.size(),System.nanoTime()));
+        toast("🎲 Al azar: "+base(f));
+        play(f);
+    }
+    void libraryStats(){
+        int favs=0,never=0,states=0,noCover=0,playable=0;
+        long totalTime=0,totalBytes=0; File most=null; long mostTime=0;
+        for(File f:games){
+            String low=f.getName().toLowerCase(Locale.ROOT);
+            if(!low.endsWith(".chd")&&!RomCheck.isBios(base(f)))playable++;
+            if(prefs.getBoolean("fav_"+f.getName(),false))favs++;
+            long t=prefs.getLong("time_"+f.getName(),0); totalTime+=t;
+            if(t<=0)never++;
+            if(t>mostTime){mostTime=t;most=f;}
+            states+=stateCounts.containsKey(f.getName())?stateCounts.get(f.getName()):0;
+            Long sz=sizeCache.get(f.getName()); totalBytes+=sz==null?f.length():sz;
+            if(!new File(getFilesDir(),"covers/"+base(f)+".png").isFile())noCover++;
+        }
+        String msg="Juegos en biblioteca: "+games.size()+" ("+playable+" jugables, sin contar BIOS/CHD sueltos)"
+            +"\nFavoritos: "+favs
+            +"\nTiempo total jugado: "+ArcadePlus.formatDuration(totalTime)
+            +"\nMás jugado: "+(most==null?"ninguno todavía":base(most)+" · "+ArcadePlus.formatDuration(mostTime))
+            +"\nNunca jugados: "+never
+            +"\nEstados guardados: "+states
+            +"\nTamaño de ROMs importadas: "+ArcadePlus.formatBytes(totalBytes)
+            +"\nSin portada propia: "+noCover+" (☰ → Ajustes → portadas en lote)"
+            +"\n\nEl tiempo se cuenta desde que la app lo registra; no incluye partidas de otros emuladores.";
+        sheet("📊 Estadísticas de biblioteca",msg,null,null);
+    }
     void verifyRom(File f){
         toast("Verificando "+f.getName()+"…");
         new Thread(()->{ String msg=RomCheck.romInfo(f,romsDir())+"\n\nSistema: "+ArcadePlus.systemOf(base(f),meta(f))+"\n"+compatText(f);
@@ -776,7 +822,7 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME desde ☰ → Importar y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
-            "v1.6.2: cierre seguro al salir (hilos parados antes de descargar el núcleo, sin cierre por carrera) y Burst 4x ya no se queda pegado al abrir el menú o salir de la app. v1.6.1: pulido — COIN/START ya no se pegan (multitáctil por puntero y soltar botones al abrir menú/rotar/salir), juego y audio en pausa al abrir el menú o salir de la app, ritmo de frames sin deriva, estados/saves/importación/respaldo atómicos con topes anti ZIP-bomba (un corte ya no destruye el archivo bueno), rominfo con topes y CHD claro, menú lateral correcto al rotar y buscador manual de actualización en GitHub (☰). v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
+            "v1.6.3: 🎲 Juego al azar y 📊 Estadísticas de biblioteca en la barra lateral (☰), y botón ✕ junto al buscador para limpiar búsqueda y filtro de un toque. v1.6.2: cierre seguro al salir (hilos parados antes de descargar el núcleo, sin cierre por carrera) y Burst 4x ya no se queda pegado al abrir el menú o salir de la app. v1.6.1: pulido — COIN/START ya no se pegan (multitáctil por puntero y soltar botones al abrir menú/rotar/salir), juego y audio en pausa al abrir el menú o salir de la app, ritmo de frames sin deriva, estados/saves/importación/respaldo atómicos con topes anti ZIP-bomba (un corte ya no destruye el archivo bueno), rominfo con topes y CHD claro, menú lateral correcto al rotar y buscador manual de actualización en GitHub (☰). v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
             "botones pequeños sin cuadros naranjas y el ZIP importado se muestra resaltado en la biblioteca. "+
             "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
             "CHD, samples y artwork importables, lightgun, volante, Tate, overlays, DIP/servicio, "+

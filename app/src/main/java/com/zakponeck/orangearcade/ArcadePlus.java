@@ -305,4 +305,22 @@ final class ArcadePlus {
         return sb.toString();
     }
     static int macroSteps(String s){String c=macroClean(s);return c.isEmpty()?0:c.split(";").length;}
+    // v1.6.3: estadísticas y juego al azar (lógica pura, probada en JVM)
+    static String formatDuration(long ms){
+        if(ms<=0)return "0 min";
+        long min=ms/60000;
+        if(min<60)return min+" min";
+        long h=min/60,m=min%60;
+        return m==0?h+" h":h+" h "+m+" min";
+    }
+    static String formatBytes(long b){
+        if(b<1024)return b+" B";
+        if(b<1024*1024)return String.format(Locale.ROOT,"%.1f KB",b/1024.0);
+        if(b<1024L*1024*1024)return String.format(Locale.ROOT,"%.1f MB",b/1048576.0);
+        return String.format(Locale.ROOT,"%.2f GB",b/1073741824.0);
+    }
+    static int randomIndex(int size,long seed){
+        if(size<=0)return -1;
+        return new Random(seed).nextInt(size);
+    }
 }
