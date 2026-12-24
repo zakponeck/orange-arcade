@@ -116,6 +116,32 @@ public class ArcadeLogicTest {
         ok(RomCheck.isClone("sf2ce")&&"sf2".equals(RomCheck.parentOf("sf2ce")),"clon padre");
         ok(ArcadePlus.macroSteps("16:0;256:8;0:8")==3,"macro pasos");
         ok(ArcadePlus.macroClean("x;y:2;1:9999").equals("1:600"),"macro limpia");
+        // v1.6.1: atómico con topes, versión, marcador de cuarentena
+        File dest=new File(dir,"mslug.state");
+        Seguro.writeAtomic(dest,new byte[]{1,2,3});
+        ok(dest.length()==3,"atomico escribe");
+        boolean tope=false;
+        try{ Seguro.copyAtomic(new java.io.ByteArrayInputStream(new byte[100]),dest,10); }
+        catch(java.io.IOException e){ tope=true; }
+        ok(tope&&dest.length()==3,"tope no destruye el archivo bueno");
+        ok(dir.list((d,n)->n.contains(".tmp-")).length==0,"sin temporales tras fallo");
+        Seguro.writeAtomic(dest,new byte[]{9});
+        ok(dest.length()==1&&Files.readAllBytes(dest.toPath())[0]==9,"atomico pisa al terminar bien");
+        ok(Seguro.compareVersion("v1.6.1","1.6.0")>0,"version nueva");
+        ok(Seguro.compareVersion("1.6.0","v1.6.0")==0,"version igual");
+        ok(Seguro.compareVersion("1.5.9","1.6.0")<0,"version vieja");
+        ok(Seguro.compareVersion("v1.10.0","1.9.9")>0,"version numerica no lexicografica");
+        ok(Respaldo.rutaDestino("states/mslug/auto.loading")==null,"respaldo no restaura marcador");
+        ok(Respaldo.rutaDestino("states/mslug/1.state.tmp-123")==null,"respaldo no restaura temporal");
+        ok("states/mslug/auto.state".equals(Respaldo.rutaDestino("states/mslug/auto.state")),"respaldo auto.state si");
+        // rominfo CHD claro y ZIP con duplicados
+        File chd2=new File(dir,"kinst2.chd"); chd2.createNewFile();
+        ok(RomCheck.romInfo(chd2,dir).contains("disco CHD"),"rominfo chd");
+        File dupZip=new File(dir,"dup.zip");
+        try(java.util.zip.ZipOutputStream zo=new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(dupZip))){
+            zo.putNextEntry(new java.util.zip.ZipEntry("a.bin"));zo.write(1);zo.closeEntry();
+        }
+        ok(RomCheck.romInfo(dupZip,dir).contains("CRC interno"),"rominfo zip ok");
         System.out.println((total - fallos) + "/" + total + " pruebas OK");
         System.exit(fallos == 0 ? 0 : 1);
     }

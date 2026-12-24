@@ -15,6 +15,10 @@ import java.util.zip.*;
  * La decisión de rutas al restaurar vive en Respaldo (lógica pura probada).
  */
 class SyncRespaldo {
+    // Topes anti ZIP-bomba al restaurar/verificar
+    static final int MAX_ENTRIES=10000;
+    static final long MAX_ENTRY=256L*1024*1024, MAX_TOTAL=1024L*1024*1024,
+        MAX_TEXT=8L*1024*1024;
     final MainActivity a;
     SyncRespaldo(MainActivity a){ this.a=a; }
 
@@ -47,27 +51,35 @@ class SyncRespaldo {
         EditText pass=a.input("Contraseña (solo en tu teléfono)");
         pass.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD); col.addView(pass);
         a.dialogView("☁ WebDAV","Respaldo en tu servidor. La contraseña queda solo en tu teléfono.",
-            col,"Guardar",()->a.prefs.edit()
-                .putString("dav_url",url.getText().toString().trim())
-                .putString("dav_user",user.getText().toString().trim())
-                .putString("dav_pass",pass.getText().toString()).apply());
+            col,"Guardar",()->{ // contraseña en blanco = conservar la guardada
+                SharedPreferences.Editor ed=a.prefs.edit()
+                    .putString("dav_url",url.getText().toString().trim())
+                    .putString("dav_user",user.getText().toString().trim());
+                if(!pass.getText().toString().isEmpty())
+                    ed.putString("dav_pass",pass.getText().toString());
+                ed.apply(); });
     }
     void webdav(boolean upload,boolean incremental){
         String url=a.prefs.getString("dav_url",""), user=a.prefs.getString("dav_user",""),
                pass=a.prefs.getString("dav_pass","");
         if(url.isEmpty()){a.toast("Configura WebDAV primero");webdavConfig();return;}
         a.toast(upload?"Subiendo respaldo…":"Bajando respaldo…");
+        if(!url.startsWith("https://")&&!url.startsWith("http://")){
+            a.toast("La URL WebDAV debe empezar por https://"); return; }
         new Thread(()->{
             try{
                 HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+                c.setConnectTimeout(10000); c.setReadTimeout(60000);
                 if(!user.isEmpty()){
                     String auth=Base64.encodeToString((user+":"+pass).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);
                     c.setRequestProperty("Authorization","Basic "+auth);
                 }
                 if(upload){
                     c.setRequestMethod("PUT"); c.setDoOutput(true);
-                    ByteArrayOutputStream bos=new ByteArrayOutputStream(); writeBackup(bos,incremental);
-                    try(OutputStream o=c.getOutputStream()){o.write(bos.toByteArray());}
+                    // en streaming: antes todo el respaldo iba a memoria (OOM
+                    // con muchos estados/carátulas)
+                    c.setChunkedStreamingMode(65536);
+                    try(OutputStream o=c.getOutputStream()){ writeBackup(o,incremental); }
                 } else c.setRequestMethod("GET");
                 int code=c.getResponseCode();
                 if(code>=200&&code<300){
@@ -92,6 +104,7 @@ class SyncRespaldo {
         if(!f.exists())return;
         if(f.isDirectory()){File[] fs=f.listFiles();if(fs!=null)for(File c:fs)collectBackup(c,path+"/"+c.getName(),map);return;}
         String rel=Respaldo.rutaDestino(path); if(rel!=null)map.put(rel,f);
+        // rutaDestino descarta auto.loading y temporales .tmp-/.bak-
     }
     void writeBackup(OutputStream out,boolean incremental) throws IOException {
         Map<String,File> files=backupFiles();
@@ -116,12 +129,14 @@ class SyncRespaldo {
     String verifyBackup(InputStream in) throws IOException {
         int valid=0,invalid=0; boolean data=false,manifest=false; long bytes=0;
         try(ZipInputStream z=new ZipInputStream(in)){
-            ZipEntry e;byte[] buf=new byte[8192];
+            ZipEntry e;byte[] buf=new byte[8192]; int entries=0;
             while((e=z.getNextEntry())!=null){
+                if(++entries>MAX_ENTRIES)throw new IOException("respaldo con demasiadas entradas");
                 if(ArcadePlus.validBackupEntry(e.getName()))valid++;else invalid++;
                 if(Respaldo.esDatosOrange(e.getName()))data=true;
                 if(e.getName().equals("orange-manifest.txt"))manifest=true;
-                int n;while((n=z.read(buf))>0)bytes+=n;
+                int n;while((n=z.read(buf))>0){ bytes+=n;
+                    if(bytes>MAX_TOTAL)throw new IOException("respaldo demasiado grande (tope 1 GB)"); }
             }
         }
         return (valid>0?"✓ Respaldo legible":"⚠ Respaldo vacío o no válido")+
@@ -149,29 +164,37 @@ class SyncRespaldo {
     void readBackup(InputStream in) throws IOException {
         String only=a.prefs.getString("restore_only_game","");
         a.prefs.edit().remove("restore_only_game").apply();
+        String orangeData=null, manifest=null; long total=0; int entries=0;
         try(ZipInputStream z=new ZipInputStream(in)){
-            ZipEntry e; byte[] buf=new byte[8192];
+            ZipEntry e;
             while((e=z.getNextEntry())!=null){
+                if(++entries>MAX_ENTRIES)
+                    throw new IOException("respaldo con demasiadas entradas");
                 if(Respaldo.esDatosOrange(e.getName())){
-                    ByteArrayOutputStream bos=new ByteArrayOutputStream(); MainActivity.copy(z,bos);
-                    restoreOrangeData(new String(bos.toByteArray(),StandardCharsets.UTF_8)); continue;
+                    byte[] data=Seguro.readCapped(z,MAX_TEXT); total+=data.length;
+                    orangeData=new String(data,StandardCharsets.UTF_8); continue;
                 }
                 if(e.getName().equals("orange-manifest.txt")){
-                    ByteArrayOutputStream bos=new ByteArrayOutputStream();MainActivity.copy(z,bos);
-                    a.prefs.edit().putString("backup_manifest",
-                        new String(bos.toByteArray(),StandardCharsets.UTF_8)).apply();continue;
+                    byte[] data=Seguro.readCapped(z,MAX_TEXT); total+=data.length;
+                    manifest=new String(data,StandardCharsets.UTF_8); continue;
                 }
                 String rel=Respaldo.rutaDestino(e.getName());
                 if(rel==null)continue;
                 if(!only.isEmpty()&&!(rel.startsWith("states/"+only+"/")||
                     rel.equals("saves/"+only+".sav")||rel.equals("covers/"+only+".png")))continue;
                 File out=new File(a.getFilesDir(),rel);
-                out.getParentFile().mkdirs();
-                try(OutputStream o=new FileOutputStream(out)){
-                    int n; while((n=z.read(buf))>0)o.write(buf,0,n);
-                }
+                // Atómico por archivo y con topes: una entrada cortada o
+                // gigante no destruye el save/estado bueno anterior.
+                long cap=Math.min(MAX_ENTRY,MAX_TOTAL-total);
+                if(cap<=0)throw new IOException("respaldo demasiado grande (tope 1 GB)");
+                total+=Seguro.copyAtomic(z,out,cap);
+                if(total>MAX_TOTAL)throw new IOException("respaldo demasiado grande (tope 1 GB)");
             }
         }
+        // Solo al leer el ZIP entero bien se aplican datos/manifiesto: antes
+        // un respaldo corrupto dejaba prefs a medias.
+        if(orangeData!=null)restoreOrangeData(orangeData);
+        if(manifest!=null)a.prefs.edit().putString("backup_manifest",manifest).apply();
     }
     // ---------- respaldo de datos Orange (hiscores/torneos/skin/shader) ----------
     String orangeData(){

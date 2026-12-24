@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     EditText search; GridView list; TextView status; SharedPreferences prefs;
     BaseAdapter adapter; GradientDrawable rowBg,rowBgHi,playBg; final Map<String,Bitmap> coverCache=new LinkedHashMap<String,Bitmap>(64,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,Bitmap> e){return size()>48;}};
     FrameLayout frame; LinearLayout content, drawer, drawerCol;
-    boolean drawerOpen; int drawerW; ValueAnimator drawerAnim;
+    boolean drawerOpen; int drawerW; ValueAnimator drawerAnim; int drawerGen;
     String highlightName; final List<String> importedNames=new ArrayList<>();
     float touchX, touchY, drawerTxStart; boolean dragCandidate, dragging, edgeStart;
     final Map<String,Integer> stateCounts=new HashMap<>();
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     }
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
     String versionName(){ try{ return getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
-        catch(Exception e){ return "1.6.0"; } }
+        catch(Exception e){ return "1.6.1"; } }
     // Premium compacto: superficies oscuras neutras, el acento solo en texto/borde fino
     static int mix(int a,int b,float t){
         return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*t),
@@ -174,6 +174,7 @@ public class MainActivity extends Activity {
         drawerItem("🎨  Cabina: skin y shader",v->cabinetMenu());
         drawerSection("APP");
         drawerItem("⚙  Ajustes",v->settings());
+        drawerItem("⬆  Buscar actualización",v->checkUpdate());
         drawerItem("Créditos y licencias",v->credits());
         TextView foot=new TextView(this);
         foot.setText("\nSin juegos, ROMs ni BIOS incluidos.\nMAME 2003-Plus, licencia no comercial: app gratis.");
@@ -226,14 +227,18 @@ public class MainActivity extends Activity {
         drawerOpen=open;
         if(open)drawer.setVisibility(View.VISIBLE);
         float from=drawer.getTranslationX(), tx=open?0:-drawerW;
+        final int gen=++drawerGen;
         if(drawerAnim!=null)drawerAnim.cancel();
         if(animate){
             drawerAnim=ValueAnimator.ofFloat(from,tx);
             drawerAnim.setDuration(220);
-            drawerAnim.addUpdateListener(a->applyDrawerTx((Float)a.getAnimatedValue()));
+            drawerAnim.addUpdateListener(a->{ if(gen==drawerGen)
+                applyDrawerTx((Float)a.getAnimatedValue()); });
             drawerAnim.addListener(new AnimatorListenerAdapter(){
                 public void onAnimationEnd(Animator a){
-                    if(!drawerOpen)drawer.setVisibility(View.GONE); } });
+                    // solo la animación vigente puede ocultar: cancelar la
+                    // anterior disparaba su End y escondía el menú a mitad
+                    if(gen==drawerGen&&!drawerOpen)drawer.setVisibility(View.GONE); } });
             drawerAnim.start();
         } else {
             applyDrawerTx(tx);
@@ -284,6 +289,62 @@ public class MainActivity extends Activity {
                 break;
         }
         return super.dispatchTouchEvent(e);
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c){
+        super.onConfigurationChanged(c);
+        // configChanges evita recrear: sin esto el ancho del menú y las
+        // columnas quedaban con el tamaño de la orientación anterior
+        drawerW=Math.min(dp(264),Math.round(getResources().getDisplayMetrics().widthPixels*.78f));
+        FrameLayout.LayoutParams dlp=(FrameLayout.LayoutParams)drawer.getLayoutParams();
+        dlp.width=drawerW; drawer.setLayoutParams(dlp);
+        if(drawerAnim!=null)drawerAnim.cancel();
+        applyDrawerTx(drawerOpen?0:-drawerW);
+        drawer.setVisibility(drawerOpen?View.VISIBLE:View.GONE);
+        int cols=prefs.getBoolean("simple_folder",false)?1:
+            c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            ?(getResources().getDisplayMetrics().widthPixels>dp(900)?3:2):1;
+        if(list!=null)list.setNumColumns(cols);
+        if(frame!=null)frame.requestApplyInsets();
+    }
+    /** Actualización manual (nada se descarga solo): pregunta a GitHub
+        Releases y, si hay versión nueva, ofrece abrir el APK oficial. */
+    void checkUpdate(){
+        toast("Buscando actualización…");
+        new Thread(()->{
+            String msg; String apk=null, tag=null;
+            try{
+                HttpURLConnection c=(HttpURLConnection)new URL(
+                    "https://api.github.com/repos/zakponeck/orange-arcade/releases/latest")
+                    .openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(10000);
+                c.setRequestProperty("User-Agent","OrangeArcade/"+versionName()+" (zakponeck)");
+                c.setRequestProperty("Accept","application/vnd.github+json");
+                if(c.getResponseCode()!=200)throw new IOException("GitHub respondió "+c.getResponseCode());
+                String json;
+                try(InputStream in=c.getInputStream()){
+                    json=new String(Seguro.readCapped(in,512*1024),StandardCharsets.UTF_8); }
+                java.util.regex.Matcher m=java.util.regex.Pattern
+                    .compile("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+                if(m.find())tag=m.group(1);
+                java.util.regex.Matcher a=java.util.regex.Pattern
+                    .compile("\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.apk)\"").matcher(json);
+                while(a.find()){ String u=a.group(1);
+                    if(u.startsWith("https://github.com/zakponeck/orange-arcade/releases/download/"))
+                        apk=u; }
+                if(tag==null)throw new IOException("respuesta sin versión");
+                msg=Seguro.compareVersion(tag,versionName())>0
+                    ?"Hay una versión nueva: "+tag+" (tienes v"+versionName()+"). "
+                     +"Se instala encima, misma firma; tus juegos y estados se conservan."
+                    :"Ya tienes la última versión (v"+versionName()+").";
+            }catch(Exception e){ msg="No se pudo comprobar: "+e.getMessage(); }
+            final String fmsg=msg, fapk=apk, ftag=tag;
+            runOnUiThread(()->{
+                if(fapk!=null&&ftag!=null&&Seguro.compareVersion(ftag,versionName())>0)
+                    sheet("⬆ Actualización",fmsg,new String[]{"⬇ Descargar "+ftag+" (GitHub)"},
+                        w->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(fapk))));
+                else toast(fmsg);
+            });
+        }).start();
     }
     void pick(int req,boolean multiple){
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -715,7 +776,7 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME desde ☰ → Importar y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño y opacidad).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
-            "v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
+            "v1.6.1: pulido — COIN/START ya no se pegan (multitáctil por puntero y soltar botones al abrir menú/rotar/salir), juego y audio en pausa al abrir el menú o salir de la app, ritmo de frames sin deriva, estados/saves/importación/respaldo atómicos con topes anti ZIP-bomba (un corte ya no destruye el archivo bueno), rominfo con topes y CHD claro, menú lateral correcto al rotar y buscador manual de actualización en GitHub (☰). v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
             "botones pequeños sin cuadros naranjas y el ZIP importado se muestra resaltado en la biblioteca. "+
             "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
             "CHD, samples y artwork importables, lightgun, volante, Tate, overlays, DIP/servicio, "+
@@ -755,10 +816,33 @@ public class MainActivity extends Activity {
     static String safe(String s){ return Seguro.safe(s); }
     /** Copia de archivo compatible con Android 7 (java.nio.file es API 26). */
     static void copyFile(File from,File to) throws IOException {
-        try(InputStream in=new FileInputStream(from); OutputStream o=new FileOutputStream(to)){ copy(in,o); }
+        try(InputStream in=new FileInputStream(from)){
+            Seguro.copyAtomic(in,to,Math.max(1,from.length())); }
     }
     static void copy(InputStream in,OutputStream out) throws IOException {
         byte[] b=new byte[8192]; int n; while((n=in.read(b))>0)out.write(b,0,n);
+    }
+    // Topes de importación: un archivo corrupto o gigante no debe llenar el
+    // teléfono ni tumbar la app por memoria. CHD puede ser de varios GB.
+    static final long MAX_ROM=2L*1024*1024*1024, MAX_CHD=8L*1024*1024*1024,
+        MAX_EXTRA=256L*1024*1024, MAX_CSV=8L*1024*1024, MAX_COVER=32L*1024*1024;
+    /** Carátula con tope y reducción: decodificar una imagen enorme tal cual
+        era OOM seguro en teléfonos modestos. */
+    Bitmap decodeCover(InputStream in) throws IOException {
+        byte[] data=Seguro.readCapped(in,MAX_COVER);
+        BitmapFactory.Options o=new BitmapFactory.Options(); o.inJustDecodeBounds=true;
+        BitmapFactory.decodeByteArray(data,0,data.length,o);
+        if(o.outWidth<=0||o.outHeight<=0)return null;
+        int sample=1;
+        while(o.outWidth/sample>1024||o.outHeight/sample>1024)sample*=2;
+        BitmapFactory.Options o2=new BitmapFactory.Options(); o2.inSampleSize=sample;
+        return BitmapFactory.decodeByteArray(data,0,data.length,o2);
+    }
+    void writeCoverPng(File dest,Bitmap bmp) throws IOException {
+        ByteArrayOutputStream bos=new ByteArrayOutputStream();
+        if(!bmp.compress(Bitmap.CompressFormat.PNG,100,bos))
+            throw new IOException("no se pudo guardar la carátula");
+        Seguro.writeAtomic(dest,bos.toByteArray());
     }
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
 
@@ -854,22 +938,22 @@ public class MainActivity extends Activity {
         try(InputStream in=getContentResolver().openInputStream(u)){
             String low=name.toLowerCase(Locale.ROOT);
             if(low.endsWith(".csv")&&(low.contains("meta")||low.contains("arcade"))){
-                ByteArrayOutputStream bos=new ByteArrayOutputStream(); copy(in,bos);
+                byte[] data=Seguro.readCapped(in,MAX_CSV);
                 String merged=ArcadePlus.mergeMeta(prefs.getString("meta_csv",""),
-                    new String(bos.toByteArray(),StandardCharsets.UTF_8));
+                    new String(data,StandardCharsets.UTF_8));
                 prefs.edit().putString("meta_csv",merged).apply(); return 1;
             }
             if(low.equals("cheat.dat")||low.equals("hiscore.dat")){
                 File dir=new File(getFilesDir(),"system"); dir.mkdirs();
-                try(OutputStream o=new FileOutputStream(new File(dir,low))){copy(in,o);}
+                Seguro.copyAtomic(in,new File(dir,low),MAX_EXTRA);
                 return 1;
             }
             if(low.contains("sample")&&low.endsWith(".zip")){
                 File dir=new File(getFilesDir(),"system/samples"); dir.mkdirs();
-                try(OutputStream o=new FileOutputStream(new File(dir,safe(name)))){copy(in,o);} return 1; }
+                Seguro.copyAtomic(in,new File(dir,safe(name)),MAX_EXTRA); return 1; }
             if(low.contains("artwork")&&(low.endsWith(".zip")||isImage(name))){
                 File dir=new File(getFilesDir(),"system/artwork"); dir.mkdirs();
-                try(OutputStream o=new FileOutputStream(new File(dir,safe(name)))){copy(in,o);} return 1; }
+                Seguro.copyAtomic(in,new File(dir,safe(name)),MAX_EXTRA); return 1; }
             if(low.endsWith(".7z")){ return import7z(name,in); }
             if(low.endsWith(".chd")){ saveRom(name,in); return 1; }
             if(low.endsWith(".zip")){ saveRom(name,in); return 1; } // set intacto
@@ -885,30 +969,31 @@ public class MainActivity extends Activity {
     void saveRom(String name,InputStream in) throws IOException {
         File dir=romsDir(); // juegos, BIOS y sets padre juntos para que MAME los encuentre
         File out=new File(dir,safe(name));
-        try(OutputStream o=new FileOutputStream(out)){copy(in,o);}
+        // Atómico: si la copia se corta, el ZIP bueno anterior no se destruye
+        long max=name.toLowerCase(Locale.ROOT).endsWith(".chd")?MAX_CHD:MAX_ROM;
+        long n=Seguro.copyAtomic(in,out,max);
+        if(n==0){ out.delete(); throw new IOException("archivo vacío: "+name); }
         importedNames.add(out.getName());
     }
     void saveCover(String name,InputStream in) throws IOException {
         File dir=new File(getFilesDir(),"covers"); dir.mkdirs();
         String b=name.substring(0,name.lastIndexOf('.'));
-        Bitmap bmp=BitmapFactory.decodeStream(in); if(bmp==null)return;
-        try(OutputStream o=new FileOutputStream(new File(dir,safe(b)+".png"))){
-            bmp.compress(Bitmap.CompressFormat.PNG,100,o);
-        }
+        Bitmap bmp=decodeCover(in); if(bmp==null)return;
+        writeCoverPng(new File(dir,safe(b)+".png"),bmp);
     }
     void importCover(Uri u) throws IOException {
         if(coverTarget==null)return;
         try(InputStream in=getContentResolver().openInputStream(u)){
-            Bitmap bmp=BitmapFactory.decodeStream(in); if(bmp==null)return;
+            Bitmap bmp=decodeCover(in); if(bmp==null)return;
             File dir=new File(getFilesDir(),"covers"); dir.mkdirs();
-            try(OutputStream o=new FileOutputStream(new File(dir,base(coverTarget)+".png"))){
-                bmp.compress(Bitmap.CompressFormat.PNG,100,o);
-            }
+            writeCoverPng(new File(dir,base(coverTarget)+".png"),bmp);
             coverCache.remove(base(coverTarget));
         }
         coverTarget=null;
     }
+    int scanCount;
     int scanTree(Uri tree){
+        scanCount=0;
         String docId=DocumentsContract.getTreeDocumentId(tree);
         return scanDoc(tree,docId,0);
     }
@@ -921,10 +1006,12 @@ public class MainActivity extends Activity {
                          DocumentsContract.Document.COLUMN_MIME_TYPE},null,null,null)){
             if(c==null)return 0;
             while(c.moveToNext()){
+                if(scanCount>=2000)break; // tope: carpeta gigante no cuelga la app
                 String id=c.getString(0), name=c.getString(1), mime=c.getString(2);
                 if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) n+=scanDoc(tree,id,depth+1);
                 else if(name!=null&&(isRom(name)||name.toLowerCase(Locale.ROOT).endsWith(".zip")||name.toLowerCase(Locale.ROOT).endsWith(".7z")||isImage(name))){
                     Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);
+                    scanCount++;
                     try{ n+=importUri(doc); }catch(Exception ignored){}
                 }
             }
@@ -1097,35 +1184,56 @@ public class MainActivity extends Activity {
         dialogView("🖼 Vista previa · "+base(f),null,col,"▶ Jugar",()->play(f));
     }
     int import7z(String name,InputStream in) throws IOException {
-        File tmp=new File(getCacheDir(),safe(name));
-        try(OutputStream o=new FileOutputStream(tmp)){copy(in,o);}
+        File tmp=new File(getCacheDir(),safe(name)+".tmp-"+System.nanoTime());
         String set=base(new File(name));
         File out=new File(romsDir(),safe(set)+".zip");
-        int count=0;
-        try(org.apache.commons.compress.archivers.sevenz.SevenZFile seven=
-                new org.apache.commons.compress.archivers.sevenz.SevenZFile(tmp);
-            ZipOutputStream z=new ZipOutputStream(new FileOutputStream(out))){
-            org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry e;
-            byte[] buf=new byte[8192];
-            while((e=seven.getNextEntry())!=null){
-                if(e.isDirectory())continue;
-                String entry=e.getName().replace("\\","/");
-                String leaf=entry.substring(entry.lastIndexOf('/')+1);
-                if(leaf.toLowerCase(Locale.ROOT).endsWith(".zip")){
-                    File nested=new File(romsDir(),safe(leaf));
-                    try(OutputStream o=new FileOutputStream(nested)){
-                        int n;while((n=seven.read(buf))>0)o.write(buf,0,n);
+        File outTmp=new File(romsDir(),safe(set)+".zip.tmp-"+System.nanoTime());
+        int imported=0, entries=0; long total=0;
+        java.util.Set<String> leaves=new HashSet<>();
+        try{
+            Seguro.copyAtomic(in,tmp,MAX_ROM);
+            try(org.apache.commons.compress.archivers.sevenz.SevenZFile seven=
+                    new org.apache.commons.compress.archivers.sevenz.SevenZFile(tmp);
+                ZipOutputStream z=new ZipOutputStream(new FileOutputStream(outTmp))){
+                org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry e;
+                byte[] buf=new byte[65536];
+                while((e=seven.getNextEntry())!=null){
+                    if(e.isDirectory())continue;
+                    if(++entries>20000)throw new IOException("7z con demasiadas entradas");
+                    String entry=e.getName().replace("\\","/");
+                    String leaf=entry.substring(entry.lastIndexOf('/')+1);
+                    if(leaf.isEmpty()||!leaves.add(leaf.toLowerCase(Locale.ROOT))){
+                        // duplicado: se drena y se salta (antes ZipException
+                        // a mitad dejaba el set anterior destruido)
+                        int n; while((n=seven.read(buf))>0){ total+=n;
+                            if(total>MAX_ROM)throw new IOException("7z demasiado grande"); }
+                        continue;
                     }
-                    importedNames.add(nested.getName());count++;continue;
+                    if(leaf.toLowerCase(Locale.ROOT).endsWith(".zip")){
+                        File nested=new File(romsDir(),safe(leaf));
+                        File nestedTmp=new File(romsDir(),safe(leaf)+".tmp-"+System.nanoTime());
+                        try{
+                            long written=0;
+                            try(OutputStream o=new FileOutputStream(nestedTmp)){
+                                int n; while((n=seven.read(buf))>0){ o.write(buf,0,n);
+                                    written+=n; total+=n;
+                                    if(total>MAX_ROM)throw new IOException("7z demasiado grande"); }
+                            }
+                            if(written>0){ Seguro.moveAtomic(nestedTmp,nested);
+                                importedNames.add(nested.getName()); imported++; }
+                        }finally{ nestedTmp.delete(); }
+                        continue;
+                    }
+                    z.putNextEntry(new ZipEntry(leaf));
+                    int n; while((n=seven.read(buf))>0){ z.write(buf,0,n); total+=n;
+                        if(total>MAX_ROM)throw new IOException("7z demasiado grande (tope 2 GB)"); }
+                    z.closeEntry();
                 }
-                z.putNextEntry(new ZipEntry(leaf));
-                int n;while((n=seven.read(buf))>0)z.write(buf,0,n);
-                z.closeEntry();count++;
             }
-        }finally{tmp.delete();}
-        if(count==0){out.delete();return 0;}
-        if(out.length()>22)importedNames.add(out.getName());else out.delete();
-        return count;
+            if(outTmp.length()>22){ Seguro.moveAtomic(outTmp,out);
+                importedNames.add(out.getName()); imported++; }
+            return imported;
+        }finally{ tmp.delete(); outTmp.delete(); }
     }
     void keymapMenu(){
         sheet("🎮 Mapeo de mando / navegación",
@@ -1418,11 +1526,11 @@ public class MainActivity extends Activity {
                 c.setConnectTimeout(6000); c.setReadTimeout(8000);
                 c.setRequestProperty("User-Agent","OrangeArcade/"+versionName()+" (zakponeck)");
                 if(c.getResponseCode()!=200)continue;
-                Bitmap bmp=BitmapFactory.decodeStream(c.getInputStream());
+                Bitmap bmp;
+                try(InputStream cin=c.getInputStream()){ bmp=decodeCover(cin); }
                 if(bmp==null)continue;
                 File dir=new File(getFilesDir(),"covers"); dir.mkdirs();
-                try(OutputStream o=new FileOutputStream(new File(dir,base(f)+".png"))){
-                    bmp.compress(Bitmap.CompressFormat.PNG,100,o); }
+                writeCoverPng(new File(dir,base(f)+".png"),bmp);
                 coverCache.remove(base(f));
                 return true;
             }catch(Exception ignored){}
@@ -1555,8 +1663,8 @@ public class MainActivity extends Activity {
         String name=displayName(u).toLowerCase(Locale.ROOT);
         String ext=name.endsWith(".nv")?".nv":".hi";
         File dir=new File(getFilesDir(),"saves"); dir.mkdirs();
-        try(InputStream in=getContentResolver().openInputStream(u);
-            OutputStream o=new FileOutputStream(new File(dir,base(hiTarget)+ext))){ copy(in,o); }
+        try(InputStream in=getContentResolver().openInputStream(u)){
+            Seguro.copyAtomic(in,new File(dir,base(hiTarget)+ext),MAX_EXTRA); }
         hiTarget=null;
     }
 

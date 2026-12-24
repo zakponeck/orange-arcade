@@ -17,6 +17,10 @@ import java.util.zip.*;
  * La BIOS no se incluye ni se descarga: la importas tú desde tus placas.
  */
 public class RomCheck {
+    // Topes anti ZIP-bomba al verificar/rominfo: leer CRC de todo sin límite
+    // colgaría la app con un set corrupto o malicioso.
+    static final int MAX_ENTRIES = 20000;
+    static final long MAX_UNCOMPRESSED = 2L * 1024 * 1024 * 1024;
     // set -> BIOS/padre requerido (nombres de set MAME 2003-Plus comunes)
     static final Map<String,String> NEEDS = new HashMap<>();
     static final Set<String> BIOS_SETS = new HashSet<>(Arrays.asList(
@@ -118,17 +122,25 @@ public class RomCheck {
         StringBuilder sb = new StringBuilder();
         try (ZipFile z = new ZipFile(rom)) {
             Enumeration<? extends ZipEntry> en = z.entries();
-            byte[] buf = new byte[16384];
-            while (en.hasMoreElements()) {
+            byte[] buf = new byte[16384]; long leidos = 0; boolean tope = false;
+            while (en.hasMoreElements() && !tope) {
                 ZipEntry e = en.nextElement();
                 if (e.isDirectory()) continue;
-                r.files++; r.bytes += Math.max(0, e.getSize());
+                r.files++;
+                if (r.files > MAX_ENTRIES) { tope = true; break; }
+                if (e.getSize() > 0) r.bytes += e.getSize();
                 try (InputStream in = z.getInputStream(e)) {
-                    while (in.read(buf) > 0) { /* leer = comprobar CRC */ }
+                    int n;
+                    while ((n = in.read(buf)) > 0) { /* leer = comprobar CRC */
+                        leidos += n;
+                        if (leidos > MAX_UNCOMPRESSED) { tope = true; break; }
+                    }
                 } catch (ZipException ze) {
                     sb.append("CRC dañado en ").append(e.getName()).append("\n");
                 }
             }
+            if (tope) sb.append("ZIP demasiado grande para verificar entero (tope "
+                    + MAX_ENTRIES + " entradas / 2 GB sin comprimir).\n");
             r.ok = r.files > 0 && sb.length() == 0;
             if (r.files == 0) sb.append("ZIP vacío: no trae archivos de ROM.\n");
         } catch (Exception e) {
@@ -170,14 +182,31 @@ public class RomCheck {
         String miss=missingFor(rom,romsDir);
         sb.append("\nBIOS/padre: ").append(miss==null?"✓ presente o no requerido":"⚠ falta "+miss+".zip");
         if(ArcadePlus.likelyHack(set))sb.append("\n⚠ Nombre tipo hack/bootleg/plus: tolerancia recomendada, prueba FBNeo y MAME.");
+        if(rom.getName().toLowerCase(Locale.ROOT).endsWith(".chd")){
+            sb.append("\nEs un disco CHD: no se abre solo, va junto al ZIP del juego ("
+                    +set+".zip). Su integridad la comprueba el núcleo al cargar.");
+            sb.append("\n\nNota honesta: sin base completa de MAME/FBNeo en la app no se certifica versión exacta del romset.");
+            return sb.toString();
+        }
         try(ZipFile z=new ZipFile(rom)){
             int n=0;long bytes=0;List<String> names=new ArrayList<>();
             Enumeration<? extends ZipEntry> en=z.entries();byte[] buf=new byte[8192];int bad=0;
-            while(en.hasMoreElements()){ZipEntry e=en.nextElement();if(e.isDirectory())continue;
-                n++;bytes+=Math.max(0,e.getSize());
-                if(names.size()<24)names.add(e.getName()+" · "+e.getSize()+" B · CRC "+Long.toHexString(e.getCrc()));
-                try(InputStream in=z.getInputStream(e)){while(in.read(buf)>0){}}catch(ZipException ze){bad++;}
+            Set<String> vistos=new HashSet<>();int dup=0;long leidos=0;boolean tope=false;
+            while(en.hasMoreElements()&&!tope){ZipEntry e=en.nextElement();if(e.isDirectory())continue;
+                n++;if(n>MAX_ENTRIES){tope=true;break;}
+                if(e.getSize()>0)bytes+=e.getSize();
+                if(!vistos.add(e.getName().toLowerCase(Locale.ROOT)))dup++;
+                if(names.size()<24)names.add(e.getName()+" · "
+                    +(e.getSize()<0?"tamaño desconocido":e.getSize()+" B")
+                    +" · CRC "+(e.getCrc()<0?"desconocido":Long.toHexString(e.getCrc())));
+                try(InputStream in=z.getInputStream(e)){int r;
+                    while((r=in.read(buf))>0){leidos+=r;
+                        if(leidos>MAX_UNCOMPRESSED){tope=true;break;}}
+                }catch(ZipException ze){bad++;}
             }
+            if(tope)sb.append("\n⚠ ZIP enorme: rominfo cortado al tope ("
+                    +MAX_ENTRIES+" entradas / 2 GB); puede ser ZIP-bomba o set corrupto.");
+            if(dup>0)sb.append("\n⚠ "+dup+" entrada(s) duplicada(s) dentro del ZIP.");
             sb.append("\nEntradas ROM: ").append(n).append(" · sin comprimir ").append(bytes/1024).append(" KB");
             sb.append("\nCRC interno: ").append(bad==0?"✓ íntegro":"⚠ "+bad+" entrada(s) dañada(s)");
             sb.append("\nDiagnóstico romset: ");

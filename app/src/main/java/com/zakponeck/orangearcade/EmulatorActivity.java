@@ -26,6 +26,7 @@ public class EmulatorActivity extends Activity {
     int insetL,insetT,insetR,insetB;
     int controlMode=0,tate=0,overlay=0; String coreName="mame";
     boolean spectator=false; int heldMask=0, frameskip=0, netDelay=2;
+    volatile boolean paused=false, activityPaused=false; int dialogPause=0; long lastFpsToast=0;
     int touchPort=0; double burstRestore=1; boolean macroRecording=false,macroPlaying=false;
     long macroStart=0; final StringBuilder macroBuf=new StringBuilder(); long lastBack=0;
     final java.util.Set<Integer> autofire=new java.util.HashSet<>();
@@ -137,6 +138,30 @@ public class EmulatorActivity extends Activity {
             if(now!=was)Native.setButtonPort(player,id,now);
         }
         remoteMaskState[player]=mask; lastRemoteMask[player]=mask;
+    }
+    /** Suelta TODAS las entradas locales: sin esto COIN/START (y demás) se
+        quedan pegados al abrir menú, rotar, cambiar P1/P2 o salir de la app,
+        porque la vista que recibió el toque ya no recibe el ACTION_UP. */
+    void clearInputs(){
+        heldMask=0; localMask=0; gunDown=false;
+        for(PadView pv:pad.values()){ pv.pressed=false; pv.activePointer=-1;
+            java.util.Arrays.fill(pv.dirs,false); pv.invalidate(); }
+        for(int port=0;port<4;port++){
+            for(int id=0;id<16;id++)Native.setButtonPort(port,id,false);
+            Native.setLightgun(port,0,0,false);
+        }
+        // las máscaras remotas se reenvían solas y se reaplican; no tocarlas
+        java.util.Arrays.fill(remoteMaskState,0);
+    }
+    void setPaused(boolean p){
+        if(net!=null&&p){ clearInputs(); return; } // en sala no se pausa el núcleo
+        paused=p;
+        if(p){ clearInputs();
+            if(audio!=null)try{audio.pause();audio.flush();}catch(Exception ignored){}
+        }else{
+            fpsStart=0; fpsFrames=0;
+            if(audio!=null&&running)try{audio.play();}catch(Exception ignored){}
+        }
     }
     void assignedNetPlayer(int player){
         if(player==localPort)return;
@@ -294,6 +319,7 @@ public class EmulatorActivity extends Activity {
         return true;
     }
     void buildPad(){
+        clearInputs();
         for(PadView old:pad.values()) root.removeView(old); pad.clear();
         float alpha=prefs.getFloat("pad_alpha",.92f);
         for(Def d:defs()){
@@ -344,7 +370,7 @@ public class EmulatorActivity extends Activity {
 
     /** Control táctil dibujado a mano: redondo/pastilla, translúcido, con borde. */
     class PadView extends View{
-        final Def def; boolean pressed;
+        final Def def; boolean pressed; int activePointer=-1;
         final boolean[] dirs=new boolean[4]; // arriba, abajo, izquierda, derecha
         final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG), stroke=new Paint(Paint.ANTI_ALIAS_FLAG),
                     text=new Paint(Paint.ANTI_ALIAS_FLAG), shadow=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -437,42 +463,58 @@ public class EmulatorActivity extends Activity {
         @Override public boolean onTouchEvent(MotionEvent ev){
             if(editMode) return editTouch(def,this,ev);
             int act=ev.getActionMasked();
-            if(def.kind==2){
-                if(act==MotionEvent.ACTION_DOWN||act==MotionEvent.ACTION_MOVE){
-                    float dx=ev.getX()-getWidth()/2f, dy=ev.getY()-getHeight()/2f;
+            int idx=ev.getActionIndex();
+            int pid=ev.getPointerId(idx);
+            // Multitáctil real: cada botón sigue SU puntero. Antes solo se
+            // miraba ACTION_DOWN/UP, así que COIN/START pulsados como segundo
+            // dedo (con A o el d-pad ya tocados) nunca recibían el UP y se
+            // quedaban pegados metiendo monedas / reiniciando.
+            if(act==MotionEvent.ACTION_DOWN||act==MotionEvent.ACTION_POINTER_DOWN){
+                if(activePointer!=-1)return true;
+                activePointer=pid;
+                float x=ev.getX(idx), y=ev.getY(idx);
+                if(def.kind==2){
+                    float dx=x-getWidth()/2f, dy=y-getHeight()/2f;
+                    float dead=Math.min(getWidth(),getHeight())*.14f;
+                    setDirs(dy<-dead,dy>dead,dx<-dead,dx>dead); vibrate();
+                }else if(def.id==-1){ pressed=true; invalidate(); menu(); }
+                else if(def.id==-2){ pressed=true; invalidate(); doRewind(); }
+                else if(def.id==-6){ pressed=true; invalidate();
+                    if(net==null){ clearInputs(); touchPort=touchPort==0?1:0;
+                        toast("🎮 Controles táctiles: P"+(touchPort+1)); }
+                    else toast("En multijugador tu puerto lo asigna la sala"); }
+                else if(def.id==-5){ pressed=true; invalidate();
+                    burstRestore=speed; speed=4; toast("⚡ Burst 4x mientras mantienes"); }
+                else{ pressed=true; invalidate(); input(def.id,true); vibrate(); }
+                return true;
+            }
+            if(act==MotionEvent.ACTION_MOVE){
+                int i=ev.findPointerIndex(activePointer);
+                if(i<0)return true;
+                float x=ev.getX(i), y=ev.getY(i);
+                if(def.kind==2){
+                    float dx=x-getWidth()/2f, dy=y-getHeight()/2f;
                     float dead=Math.min(getWidth(),getHeight())*.14f;
                     boolean was=dirs[0]||dirs[1]||dirs[2]||dirs[3];
                     setDirs(dy<-dead,dy>dead,dx<-dead,dx>dead);
                     if(!was&&(dirs[0]||dirs[1]||dirs[2]||dirs[3]))vibrate();
-                }else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL)
-                    setDirs(false,false,false,false);
+                }else if(def.id>=0){
+                    boolean inside=x>=-dp(18)&&x<=getWidth()+dp(18)
+                        &&y>=-dp(18)&&y<=getHeight()+dp(18);
+                    if(pressed!=inside){pressed=inside;invalidate();input(def.id,inside);}
+                }
                 return true;
             }
-            if(def.id==-1){ if(act==MotionEvent.ACTION_DOWN){pressed=true;invalidate();menu();}
-                else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){pressed=false;invalidate();}
-                return true; }
-            if(def.id==-2){ if(act==MotionEvent.ACTION_DOWN){pressed=true;invalidate();doRewind();}
-                else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){pressed=false;invalidate();}
-                return true; }
-            if(def.id==-6){ if(act==MotionEvent.ACTION_DOWN){pressed=true;invalidate();
-                    if(net==null){touchPort=touchPort==0?1:0;heldMask=0;localMask=0;
-                        toast("🎮 Controles táctiles: P"+(touchPort+1));}
-                    else toast("En multijugador tu puerto lo asigna la sala");}
-                else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){pressed=false;invalidate();}
-                return true; }
-            if(def.id==-5){ if(act==MotionEvent.ACTION_DOWN){pressed=true;invalidate();
-                    burstRestore=speed;speed=4;toast("⚡ Burst 4x mientras mantienes");}
-                else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){pressed=false;invalidate();speed=burstRestore;}
-                return true; }
-            if(act==MotionEvent.ACTION_DOWN){pressed=true;invalidate();
-                input(def.id,true);vibrate();}
-            else if(act==MotionEvent.ACTION_MOVE){
-                boolean inside=ev.getX()>=-dp(18)&&ev.getX()<=getWidth()+dp(18)
-                    &&ev.getY()>=-dp(18)&&ev.getY()<=getHeight()+dp(18);
-                if(pressed!=inside){pressed=inside;invalidate();input(def.id,inside);}
+            if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_POINTER_UP
+                    ||act==MotionEvent.ACTION_CANCEL){
+                if(act!=MotionEvent.ACTION_CANCEL&&pid!=activePointer)return true;
+                activePointer=-1;
+                if(def.kind==2)setDirs(false,false,false,false);
+                else if(def.id==-5){ pressed=false; invalidate(); speed=burstRestore; }
+                else if(def.id>=0){ pressed=false; invalidate(); input(def.id,false); }
+                else{ pressed=false; invalidate(); }
+                return true;
             }
-            else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
-                pressed=false;invalidate();input(def.id,false);}
             return true;
         }
     }
@@ -577,6 +619,8 @@ public class EmulatorActivity extends Activity {
         gameThread=new Thread(()->{
             long next=System.nanoTime();
             while(running){
+                if(paused){ try{Thread.sleep(50);}catch(Exception ignored){}
+                    next=System.nanoTime(); continue; }
                 synchronized(LOCK){
                     if(pendingState!=null){ Native.unserialize(pendingState); pendingState=null; }
                     if(net!=null) rollbackStep();
@@ -611,8 +655,10 @@ public class EmulatorActivity extends Activity {
                     if(System.currentTimeMillis()-fpsStart>=5000){
                         double fps=fpsFrames*1000.0/Math.max(1,System.currentTimeMillis()-fpsStart);
                         compatBump(false,false,false,fps);
-                        if(fps<45)runOnUiThread(()->toast("⚡ FPS "+Math.round(fps)+
-                            ": prueba filtro ligero, frameskip o el otro núcleo (☰)"));
+                        if(fps<45&&System.currentTimeMillis()-lastFpsToast>60000){
+                            lastFpsToast=System.currentTimeMillis();
+                            runOnUiThread(()->toast("⚡ FPS "+Math.round(fps)+
+                            ": prueba filtro ligero, frameskip o el otro núcleo (☰)")); }
                         fpsStart=System.currentTimeMillis();fpsFrames=0;
                     }
                     if(mp4!=null&&System.currentTimeMillis()>mp4Until)stopMp4();
@@ -622,10 +668,18 @@ public class EmulatorActivity extends Activity {
                     }
                 }
                 if(frameskip==0||frameCount%(frameskip+1)==0)view.postInvalidate();
-                next+= (long)(16_666_667/Math.min(speed,1));
-                long sleep=(next-System.nanoTime())/1_000_000;
-                if(sleep>0) try{Thread.sleep(sleep);}catch(Exception ignored){}
-                else next=System.nanoTime();
+                long interval=(long)(16_666_667/Math.min(speed,1));
+                next+=interval;
+                long remain=next-System.nanoTime();
+                if(remain>0){
+                    // dormir con precisión de nanos: truncar a ms y reiniciar
+                    // el reloj al pasarse dejaba el ritmo sistemáticamente
+                    // por debajo de 60 fps
+                    try{Thread.sleep(remain/1_000_000,(int)(remain%1_000_000));}
+                    catch(Exception ignored){}
+                }else if(remain< -3*interval){
+                    next=System.nanoTime(); // atraso grande: no intentar recuperar todo
+                } // atraso pequeño: el siguiente frame sale ya y se recupera el ritmo
             }
         }); gameThread.start();
     }
@@ -640,9 +694,17 @@ public class EmulatorActivity extends Activity {
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setBufferSizeInBytes(Math.max(min,16384)).build();
         audio.play();
+        final AudioTrack track=audio;
         new Thread(()->{ short[] buf=new short[4096];
-            while(running){ int n=Native.drainAudio(buf);
-                if(n>0){if(mp4!=null)mp4.audio(buf,n);if(!muted)audio.write(buf,0,n);}
+            while(running){
+                if(paused){ try{Thread.sleep(50);}catch(Exception ignored){} continue; }
+                int n=Native.drainAudio(buf);
+                if(n>0){ if(mp4!=null)mp4.audio(buf,n);
+                    if(!muted){ int off=0;
+                        while(off<n&&running&&!paused){
+                            int w=track.write(buf,off,n-off);
+                            if(w<=0)break; off+=w;
+                        } } }
                 else try{Thread.sleep(8);}catch(Exception ignored){} }
         }).start();
     }
@@ -897,6 +959,11 @@ public class EmulatorActivity extends Activity {
         sv.addView(col); d.setContentView(sv);
         if(d.getWindow()!=null){ d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             d.getWindow().setLayout(-1,-2); }
+        // Menú abierto = juego y audio en pausa (solo 1 jugador; en sala el
+        // núcleo sigue para no desincronizar) y botones soltados.
+        dialogPause++; setPaused(true);
+        d.setOnDismissListener(x->{ dialogPause=Math.max(0,dialogPause-1);
+            if(dialogPause==0&&!activityPaused)setPaused(false); });
         d.show();
     }
     void shareInvite(){
@@ -974,7 +1041,7 @@ public class EmulatorActivity extends Activity {
             else if(it.startsWith("🎬 Macros"))macroMenu();
             else if(it.startsWith("📐"))orientationMenu();
             else if(it.startsWith("🎮 Controles táctiles")){
-                if(net==null){touchPort=touchPort==0?1:0;heldMask=0;localMask=0;toast("🎮 P"+(touchPort+1));}
+                if(net==null){clearInputs();touchPort=touchPort==0?1:0;toast("🎮 P"+(touchPort+1));}
                 else toast("En multijugador tu puerto lo asigna la sala");}
             else if(it.startsWith("💬"))chatMenu();
             else if(it.startsWith("⏱"))delayPicker();
@@ -1014,7 +1081,7 @@ public class EmulatorActivity extends Activity {
             localHist.clear(); remoteHist.clear(); appliedRemote.clear();
             // soltar todas las entradas (táctil, mandos, pistola, volante y red);
             // las máscaras remotas se reenvían solas cada 33 ms y se reaplican
-            localMask=0; gunDown=false; wheelX=0;
+            heldMask=0; localMask=0; gunDown=false; wheelX=0;
             for(int port=0;port<4;port++){
                 for(int id=0;id<16;id++)Native.setButtonPort(port,id,false);
                 Native.setAnalog(port,0,0,0); Native.setAnalog(port,1,0,0);
@@ -1283,18 +1350,26 @@ public class EmulatorActivity extends Activity {
                 File f=new File(stateDir(),(w+1)+".state");
                 try{
                     if(save){ byte[] s; synchronized(LOCK){s=Native.serialize();}
-                        if(s==null){toast("El núcleo no pudo guardar");return;}
-                        writeAll(f,s); saveThumb(w+1); toast("Guardado slot "+(w+1)); }
-                    else if(f.isFile()){ synchronized(LOCK){Native.unserialize(readAll(f));}
-                        toast("Cargado slot "+(w+1)); }
+                        if(s==null||s.length==0){toast("El núcleo no pudo guardar");return;}
+                        Seguro.writeAtomic(f,s); saveThumb(w+1); toast("Guardado slot "+(w+1)); }
+                    else if(f.isFile()){ byte[] s=readState(f);
+                        synchronized(LOCK){Native.unserialize(s);}
+                        clearInputs(); toast("Cargado slot "+(w+1)); }
                     else toast("Slot vacío");
                 }catch(Exception e){toast("Error: "+e.getMessage());}
             });
     }
     void saveThumb(int slot){
-        try{ if(view.bmp!=null) try(OutputStream o=new FileOutputStream(
-            new File(stateDir(),slot+".png"))){view.bmp.compress(Bitmap.CompressFormat.PNG,100,o);} }
+        try{ if(view.bmp!=null){ ByteArrayOutputStream bos=new ByteArrayOutputStream();
+            view.bmp.compress(Bitmap.CompressFormat.PNG,100,bos);
+            Seguro.writeAtomic(new File(stateDir(),slot+".png"),bos.toByteArray()); } }
         catch(Exception ignored){}
+    }
+    /** Estado con tope: un .state corrupto/enorme no debe tumbar la app por OOM. */
+    static byte[] readState(File f) throws IOException {
+        if(f.length()>64L*1024*1024)throw new IOException("estado demasiado grande");
+        try(InputStream in=new FileInputStream(f)){
+            return Seguro.readCapped(in,64L*1024*1024); }
     }
     void doRewind(){
         byte[] s=rewind.pollLast();
@@ -1334,7 +1409,11 @@ public class EmulatorActivity extends Activity {
                 if(k.startsWith(key()+"_"))e.remove(k);
             e.apply(); buildPad(); d.dismiss();});
         box.addView(reset);
-        d.setContentView(box); d.setOnCancelListener(x->editMode=false);
+        d.setContentView(box);
+        dialogPause++; setPaused(true); clearInputs();
+        d.setOnDismissListener(x->{ editMode=false;
+            dialogPause=Math.max(0,dialogPause-1);
+            if(dialogPause==0&&!activityPaused)setPaused(false); });
         if(d.getWindow()!=null)d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         d.show();
     }
@@ -1452,12 +1531,10 @@ public class EmulatorActivity extends Activity {
     }
     static byte[] readAll(File f) throws IOException {
         try(InputStream in=new FileInputStream(f)){
-            ByteArrayOutputStream b=new ByteArrayOutputStream(); byte[] buf=new byte[8192]; int n;
-            while((n=in.read(buf))>0)b.write(buf,0,n); return b.toByteArray(); }
+            return Seguro.readCapped(in,64L*1024*1024); }
     }
     static void writeAll(File f,byte[] data) throws IOException {
-        f.getParentFile().mkdirs();
-        try(OutputStream o=new FileOutputStream(f)){o.write(data);}
+        Seguro.writeAtomic(f,data);
     }
     void saveRam(){
         try{ byte[] s; synchronized(LOCK){s=Native.getSaveRam();}
@@ -1537,34 +1614,43 @@ public class EmulatorActivity extends Activity {
         try{
             if(marker.isFile()&&f.isFile()){
                 File q=new File(stateDir(),"auto.crashed-"+System.currentTimeMillis()+".state");
-                if(!f.renameTo(q)){writeAll(q,readAll(f));f.delete();}
+                Seguro.moveAtomic(f,q);
                 marker.delete(); compatBump(false,false,true,0);
                 toast("⚠ Autoguardado en cuarentena: entrada limpia, estados manuales intactos");
                 return;
             }
-            if(f.isFile()&&f.length()>0){ writeAll(marker,new byte[]{1}); pendingState=readAll(f);
+            if(f.isFile()&&f.length()>0){ writeAll(marker,new byte[]{1}); pendingState=readState(f);
                 toast("↻ Continuando donde lo dejaste"); }
         }catch(Exception ignored){}
     }
     void autoGuardar(){
         if(netMode!=null||!running||!prefs.getBoolean("autosave",true))return;
         try{ byte[] st; synchronized(LOCK){ st=Native.serialize(); }
-            if(st!=null&&st.length>0){ File f=autoFile(), tmp=new File(f.getPath()+".tmp");
-                writeAll(tmp,st); if(!tmp.renameTo(f)){ f.delete(); tmp.renameTo(f); }
+            if(st!=null&&st.length>0){ File f=autoFile();
+                Seguro.writeAtomic(f,st);
                 prefs.edit().putString("auto_game",rom.getName())
                     .putLong("auto_time",System.currentTimeMillis()).apply(); } }
         catch(Throwable ignored){}
     }
     @Override protected void onPause(){
-        super.onPause(); saveRam(); autoGuardar();
+        super.onPause(); activityPaused=true;
+        // Antes el hilo del juego y el audio seguían en segundo plano:
+        // sonido fuera de la app, batería y tiempo jugado inflado.
+        setPaused(true); clearInputs();
+        saveRam(); autoGuardar();
         long t=prefs.getLong("time_"+rom.getName(),0)+(System.currentTimeMillis()-startedAt);
         prefs.edit().putLong("time_"+rom.getName(),t).apply(); startedAt=System.currentTimeMillis();
     }
+    @Override protected void onResume(){
+        super.onResume(); activityPaused=false; startedAt=System.currentTimeMillis();
+        if(dialogPause==0&&running)setPaused(false);
+    }
     @Override protected void onDestroy(){
-        running=false; if(net!=null)net.stop(); stopMp4(); saveRam();
+        running=false; paused=false; if(net!=null)net.stop(); stopMp4(); saveRam();
         if(sensors!=null&&tilt!=null)sensors.unregisterListener(tilt);
         synchronized(LOCK){Native.unload();}
-        if(audio!=null){audio.stop();audio.release();}
+        if(audio!=null){try{audio.stop();}catch(Exception ignored){}
+            audio.release(); audio=null;}
         super.onDestroy();
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration c){

@@ -21,6 +21,11 @@ final class Respaldo {
         if (entrada == null || entrada.isEmpty() || entrada.endsWith("/")) return null;
         String[] parts = entrada.split("/");
         String name = Seguro.safe(parts[parts.length - 1]);
+        // Nunca restaurar el marcador de cuarentena del autoguardado ni
+        // temporales de escritura atómica: al abrir pondrían el auto.state
+        // bueno en cuarentena o dejarían basura.
+        if (name.equals("auto.loading") || name.contains(".tmp-") || name.contains(".bak-"))
+            return null;
         String dir;
         if (entrada.startsWith("states/")) dir = "states";
         else if (entrada.startsWith("covers/")) dir = "covers";

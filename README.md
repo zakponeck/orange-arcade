@@ -23,6 +23,30 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.6.1
+
+- **COIN/START ya no se pegan**: multitáctil por puntero (antes, pulsados
+  como segundo dedo, nunca recibían el soltar) y soltar todas las entradas
+  al abrir menú, rotar, cambiar P1/P2, reiniciar o salir de la app.
+- **Pausa de verdad**: al abrir el menú del juego (1 jugador) o salir de la
+  app, el núcleo y el audio se pausan; antes seguían en segundo plano.
+  Ritmo de frames con precisión de nanos y recuperación acotada (sin deriva
+  por debajo de 60 fps) y aviso FPS con enfriamiento.
+- **Atómico y con topes**: estados, autoguardado, .sav, importación
+  ZIP/CHD/.7z/carátulas/samples y restauración de respaldo escriben a
+  temporal y renombran al terminar, con topes por archivo/total anti
+  ZIP-bomba; un corte o disco lleno ya no destruye el archivo bueno.
+  El respaldo ya no restaura el marcador de cuarentena del autoguardado,
+  los datos/manifiesto se aplican solo si el ZIP entero se leyó bien y
+  WebDAV sube en streaming (sin cargar todo en memoria).
+- **Rominfo**: topes de entradas/tamaño, duplicados detectados, tamaños/CRC
+  desconocidos sin «-1» y CHD explicado sin decir «ZIP ilegible».
+- **Menú lateral** correcto al rotar (ancho y columnas) y sin esconderse a
+  mitad de animación; **⬆ Buscar actualización** manual en la barra lateral
+  (GitHub Releases, nada se descarga solo).
+- Misma firma que v1.6.0: instala encima. Sin página ni tiendas
+  (MAME/FBNeo no comercial).
+
 ## v1.6.0
 
 - **Compatibilidad por núcleo con historial**: arranques, FPS y fallos de
