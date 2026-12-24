@@ -23,6 +23,11 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.6.2
+- Cierre seguro al salir: los hilos de juego y audio se paran y se esperan
+  antes de descargar el núcleo (antes una carrera podía cerrar la app al salir).
+- Burst 4x ya no se queda pegado si abres el menú o sales manteniéndolo.
+
 ## v1.6.1
 
 - **COIN/START ya no se pegan**: multitáctil por puntero (antes, pulsados

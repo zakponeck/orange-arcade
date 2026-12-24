@@ -33,7 +33,7 @@ public class NetPlay {
     }
     public static final int UDP_PORT=47777, DISCOVERY_PORT=47778, TCP_PORT=47779;
     public static final int PROTOCOL=3; // 3: salas con nombre y contraseña
-    public static final String APP_VERSION="1.6.1"; // informativa en invitaciones; compatibilidad = PROTOCOL
+    public static final String APP_VERSION="1.6.2"; // informativa en invitaciones; compatibilidad = PROTOCOL
 
     static class Peer{
         int player; InetAddress addr; int udpPort=UDP_PORT;

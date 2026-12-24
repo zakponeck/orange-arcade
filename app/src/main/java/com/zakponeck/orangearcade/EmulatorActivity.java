@@ -20,7 +20,7 @@ public class EmulatorActivity extends Activity {
     GameView view; FrameLayout root; SharedPreferences prefs;
     final Map<String,PadView> pad=new LinkedHashMap<>();
     final Deque<byte[]> rewind=new ArrayDeque<>();
-    int frameCount; AudioTrack audio; Thread gameThread;
+    int frameCount; AudioTrack audio; Thread gameThread, audioThread;
     NetPlay net; String netMode, netCode, netIp, netRoom, netPass; int localPort=0, localMask=0; final int[] remoteMaskState=new int[4]; int netPlayers=4;
     volatile byte[] pendingState; TextView netStatus; int shader=0; int[] skinC;
     int insetL,insetT,insetR,insetB;
@@ -144,6 +144,7 @@ public class EmulatorActivity extends Activity {
         porque la vista que recibió el toque ya no recibe el ACTION_UP. */
     void clearInputs(){
         heldMask=0; localMask=0; gunDown=false;
+        if(speed==4&&burstRestore!=4)speed=burstRestore; // Burst no se queda pegado al abrir menú/salir
         for(PadView pv:pad.values()){ pv.pressed=false; pv.activePointer=-1;
             java.util.Arrays.fill(pv.dirs,false); pv.invalidate(); }
         for(int port=0;port<4;port++){
@@ -695,7 +696,7 @@ public class EmulatorActivity extends Activity {
             .setBufferSizeInBytes(Math.max(min,16384)).build();
         audio.play();
         final AudioTrack track=audio;
-        new Thread(()->{ short[] buf=new short[4096];
+        audioThread=new Thread(()->{ short[] buf=new short[4096];
             while(running){
                 if(paused){ try{Thread.sleep(50);}catch(Exception ignored){} continue; }
                 int n=Native.drainAudio(buf);
@@ -706,7 +707,7 @@ public class EmulatorActivity extends Activity {
                             if(w<=0)break; off+=w;
                         } } }
                 else try{Thread.sleep(8);}catch(Exception ignored){} }
-        }).start();
+        }); audioThread.start();
     }
     class GameView extends View{
         final ByteBuffer buf=ByteBuffer.allocateDirect(1024*768*2).order(ByteOrder.nativeOrder());
@@ -1646,11 +1647,16 @@ public class EmulatorActivity extends Activity {
         if(dialogPause==0&&running)setPaused(false);
     }
     @Override protected void onDestroy(){
-        running=false; paused=false; if(net!=null)net.stop(); stopMp4(); saveRam();
+        // Orden seguro: parar hilos y esperarlos ANTES de descargar el núcleo.
+        // Antes paused=false despertaba el hilo y podía llamar runFrame tras
+        // el unload (cierre al salir).
+        running=false; paused=true; if(net!=null)net.stop(); stopMp4(); saveRam();
         if(sensors!=null&&tilt!=null)sensors.unregisterListener(tilt);
+        if(audio!=null){try{audio.pause();audio.flush();audio.stop();}catch(Exception ignored){}}
+        try{ if(gameThread!=null)gameThread.join(3000); }catch(Exception ignored){}
+        try{ if(audioThread!=null)audioThread.join(1500); }catch(Exception ignored){}
         synchronized(LOCK){Native.unload();}
-        if(audio!=null){try{audio.stop();}catch(Exception ignored){}
-            audio.release(); audio=null;}
+        if(audio!=null){ audio.release(); audio=null; }
         super.onDestroy();
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration c){
