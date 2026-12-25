@@ -23,6 +23,18 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.6.4
+- 👁 **Ocultar/mostrar botón por botón** en ☰ → Editar controles: lista
+  con conteo (D-PAD, A/B/X/Y/L/R, COIN, START, ↶, P1/P2, BURST y la
+  palanca derecha en doble palanca), «Mostrar todos», fantasma ✕ en
+  «Mover botones» (tocarlo lo muestra; mantener pulsado oculta) y el ☰
+  siempre visible. Se guarda en el mismo ámbito que posiciones/tamaños
+  (perfil solo este juego o global, por orientación) y restaurar
+  conserva posición y tamaño exactos. Oculto jugando: no se ve ni
+  recibe toques. Restablecer posiciones ya no resucita los ocultos.
+- Misma firma que v1.6.3: instala encima conservando juegos y estados.
+  Fuera de tiendas (MAME/FBNeo no comercial), sin juegos ni BIOS.
+
 ## v1.6.3
 - 🎲 **Juego al azar** y 📊 **Estadísticas de biblioteca** en la barra
   lateral (☰): total/jugables, favoritos, tiempo total y más jugado,

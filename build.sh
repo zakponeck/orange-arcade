@@ -18,6 +18,7 @@ if [ -d tests ] && command -v javac >/dev/null; then
      app/src/main/java/com/zakponeck/orangearcade/RomCheck.java \
      app/src/main/java/com/zakponeck/orangearcade/NetPlay.java \
      app/src/main/java/com/zakponeck/orangearcade/ArcadePlus.java \
+     app/src/main/java/com/zakponeck/orangearcade/PadHidden.java \
      tests/ArcadeLogicTest.java "$WORK/tests/src/com/zakponeck/orangearcade/"
   javac -encoding UTF-8 -d "$WORK/tests/out" "$WORK/tests/src/com/zakponeck/orangearcade/"*.java
   java -cp "$WORK/tests/out" com.zakponeck.orangearcade.ArcadeLogicTest

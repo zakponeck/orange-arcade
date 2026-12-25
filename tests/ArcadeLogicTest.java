@@ -152,6 +152,18 @@ public class ArcadeLogicTest {
         ok(ArcadePlus.randomIndex(0,42)==-1,"azar vacio");
         int ri=ArcadePlus.randomIndex(10,42);
         ok(ri>=0&&ri<10&&ri==ArcadePlus.randomIndex(10,42),"azar en rango y determinista por semilla");
+        // v1.6.4 ocultar/mostrar botón por botón
+        ok(!PadHidden.hideable(-1),"menu nunca se oculta");
+        ok(PadHidden.hideable(-2)&&PadHidden.hideable(-5)&&PadHidden.hideable(-6)&&PadHidden.hideable(-3)&&PadHidden.hideable(-4),"rewind/burst/p1p2/dpad/rstick ocultables");
+        ok(PadHidden.hideable(0)&&PadHidden.hideable(8),"botones de juego ocultables");
+        ok("v11_snes_2_h_COIN".equals(PadHidden.prefKey("v11_snes_2","COIN")),"clave oculto ambito");
+        ok(!PadHidden.prefKey("k","A").contains("_x_")&&!PadHidden.prefKey("k","A").contains("_s_"),"oculto no pisa posicion/tamano");
+        ok(PadHidden.hideableNames(true,false).length==12,"12 ocultables 6 botones");
+        ok(PadHidden.hideableNames(true,true).length==13,"13 ocultables doble palanca");
+        ok(PadHidden.hideableNames(false,false).length==8,"8 ocultables sin 6 botones");
+        java.util.List<String> hn=java.util.Arrays.asList(PadHidden.hideableNames(true,true));
+        ok(hn.contains("D-PAD")&&hn.contains("COIN")&&hn.contains("START")&&hn.contains("BURST")&&hn.contains("P1/P2")&&hn.contains("R-STICK")&&!hn.contains("☰"),"inventario ocultable sin menu");
+        ok(new java.util.HashSet<>(hn).size()==hn.size(),"sin duplicados ocultables");
         System.out.println((total - fallos) + "/" + total + " pruebas OK");
         System.exit(fallos == 0 ? 0 : 1);
     }
