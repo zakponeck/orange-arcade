@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tema propio: sin flash negro ni look de Ajustes de Android al abrir. -->
+<resources>
+    <style name="OrangeTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#14161D</item>
+        <item name="android:colorAccent">#FF7A1A</item>
+        <item name="android:navigationBarColor">#14161D</item>
+        <item name="android:statusBarColor">#14161D</item>
+    </style>
+</resources>

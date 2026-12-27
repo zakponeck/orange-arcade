@@ -23,6 +23,31 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.6.5
+- Pulido: **puerta única de menús** en biblioteca y juego (doble toque no
+  apila aperturas; la siguiente pantalla se encadena tras cerrar y el
+  juego no se despausa entre menús) y doble toque no abre dos partidas.
+- **Botones que caían en otra opción** corregidos: Macros ya no abre
+  Clips, Tate ya no abre Shader, Modo de control (Normal/Analógico) ya
+  no abre Editar controles/DIP. Despacho por acción exacta, probado.
+- 🧹 **Liberar espacio** en ☰ y Ajustes, con conteo y confirmación:
+  borra caché, temporales y copias derivadas de cheat/samples/artwork.
+  El ZIP se lee intacto sin descomprimir en una sola copia junto a su
+  BIOS/CHD (MAME/FBNeo buscan hermanos por nombre; `neogeo.zip` lo
+  importas tú, no viene en la app). Nunca borra juegos, BIOS, estados,
+  saves ni carátulas.
+- **Presentación honesta** en ☰ del juego → Orientación, aspecto y
+  presentación: Original / 480p / 720p / 1080p suave. El núcleo dibuja
+  a su resolución nativa arcade; lo suave solo topa el alto al presentar
+  (bilineal), no es render nativo.
+- Controles por defecto sin solapes en vertical, juego dentro de los
+  insets (notch/navegación), tema propio sin flash negro y aviso claro
+  si un ZIP no abre (con la BIOS que falta) en vez de pantalla negra.
+- ↺ Reiniciar juego sigue arriba del menú ☰, siempre con confirmación;
+  ocultar/mostrar botón por botón (☰ nunca) se conserva.
+- Misma firma que v1.6.4: instala encima conservando juegos y estados.
+  Fuera de tiendas (MAME/FBNeo no comercial), sin juegos ni BIOS.
+
 ## v1.6.4
 - 👁 **Ocultar/mostrar botón por botón** en ☰ → Editar controles: lista
   con conteo (D-PAD, A/B/X/Y/L/R, COIN, START, ↶, P1/P2, BURST y la

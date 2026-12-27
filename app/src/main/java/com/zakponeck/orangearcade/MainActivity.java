@@ -36,6 +36,38 @@ public class MainActivity extends Activity {
     final Map<String,String> missingCache=new HashMap<>();
     int scanGen;
     final Handler ui=new Handler(Looper.getMainLooper()); Runnable pendingFilter; boolean created;
+    // Puerta única de menús/diálogos (v1.6.5): un solo diálogo a la vez,
+    // doble toque no apila dos aperturas y la acción elegida se encadena
+    // tras el cierre (170 ms) en vez de abrir el siguiente menú encima.
+    Dialog gateDialog; boolean gateClosing; Runnable gatePending;
+    long lastLaunchAt,lastDrawerAt;
+    boolean gateTry(Dialog d){
+        if(gateDialog!=null&&gateDialog.isShowing())return false;
+        if(gateClosing)return false;
+        gateDialog=d; return true;
+    }
+    void gateQueue(Runnable r){ if(gatePending==null)gatePending=r; }
+    void gateRelease(){
+        gateClosing=false;
+        Runnable r=gatePending; gatePending=null;
+        if(r!=null)r.run();
+    }
+    void gateDismiss(Dialog d,boolean[] acted,Runnable after){
+        if(acted[0])return; acted[0]=true; gateClosing=true;
+        if(gateDialog==d)gateDialog=null;
+        d.dismiss();
+        ui.postDelayed(()->{ gateClosing=false;
+            if(after!=null)after.run();
+            Runnable r=gatePending; gatePending=null;
+            if(r!=null)r.run(); },170);
+    }
+    void gateWatch(Dialog d,boolean[] acted){
+        d.setOnDismissListener(x->{
+            if(gateDialog==d)gateDialog=null;
+            if(!acted[0]){ acted[0]=true; gateClosing=true;
+                ui.postDelayed(this::gateRelease,170); }
+        });
+    }
 
     File romsDir(){ File f=new File(getFilesDir(),"roms"); f.mkdirs(); return f; }
     static boolean isSnes(File f){ return false; }
@@ -56,7 +88,7 @@ public class MainActivity extends Activity {
     }
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
     String versionName(){ try{ return getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
-        catch(Exception e){ return "1.6.3"; } }
+        catch(Exception e){ return "1.6.5"; } }
     // Premium compacto: superficies oscuras neutras, el acento solo en texto/borde fino
     static int mix(int a,int b,float t){
         return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*t),
@@ -173,6 +205,7 @@ public class MainActivity extends Activity {
         drawerItem("🎮  Mapeo de mando / navegación",v->keymapMenu());
         drawerItem("🧩  BIOS y sets que faltan",v->faltantes());
         drawerItem("☁  Sync y respaldo",v->syncDialog());
+        drawerItem("🧹  Liberar espacio",v->freeSpace());
         drawerSection("JUGAR");
         drawerItem("👥  Multijugador WiFi",v->multiMenu(null));
         drawerItem("🏆  Torneos",v->tournaments(null));
@@ -219,7 +252,10 @@ public class MainActivity extends Activity {
         b.setPadding(dp(10),0,dp(10),0); b.setMinHeight(dp(48));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));
         lp.setMargins(0,dp(1),0,dp(1)); b.setLayoutParams(lp);
-        b.setFocusable(true); b.setOnClickListener(v->{ setDrawer(false,true); l.onClick(v); });
+        b.setFocusable(true); b.setOnClickListener(v->{
+            long now=System.currentTimeMillis();
+            if(now-lastDrawerAt<600)return; lastDrawerAt=now;
+            setDrawer(false,true); l.onClick(v); });
         drawerCol.addView(b); return b;
     }
     // tx=-drawerW cerrado, tx=0 abierto; el contenido se desplaza y encoge igual.
@@ -729,6 +765,8 @@ public class MainActivity extends Activity {
     void playNet(File f,String mode,String code,String ip,int players){
         playNet(f,mode,code,ip,players,null,null); }
     void playNet(File f,String mode,String code,String ip,int players,String room,String pass){
+        long now=System.currentTimeMillis();
+        if(now-lastLaunchAt<1200)return; lastLaunchAt=now; // doble toque no abre dos partidas
         Intent i=new Intent(this,EmulatorActivity.class);
         i.putExtra("rom",f.getAbsolutePath()); i.putExtra("snes",true); // 6 botones arcade
         i.putExtra("core",prefs.getString("core_"+base(f),"mame"));
@@ -748,7 +786,10 @@ public class MainActivity extends Activity {
     }
 
     void sheet(String title,String msg,String[] items,java.util.function.IntConsumer pick){
+        if(gateDialog!=null&&gateDialog.isShowing())return; // doble apertura: se descarta
+        if(gateClosing){ gateQueue(()->sheet(title,msg,items,pick)); return; }
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        final boolean[] acted={false};
         ScrollView sv=new ScrollView(this);
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(18),dp(18),dp(18),dp(18)); col.setBackground(grad(CARD,BG,dp(22)));
@@ -764,17 +805,19 @@ public class MainActivity extends Activity {
             b.setBackground(round(surface(),dp(14),border()));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
             lp.setMargins(0,dp(4),0,dp(4));
-            b.setLayoutParams(lp); b.setOnClickListener(v->{d.dismiss(); if(pick!=null)pick.accept(idx);});
+            b.setLayoutParams(lp); b.setOnClickListener(v->gateDismiss(d,acted,()->{ if(pick!=null)pick.accept(idx); }));
             col.addView(b); }
         Button close=new Button(this); close.setText("Cerrar"); close.setAllCaps(false);
         close.setTextColor(ORANGE); close.setTypeface(Typeface.DEFAULT_BOLD); close.setMinHeight(dp(48));
         close.setBackground(round(surfaceHi(),dp(14),border()));
         LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2);
         clp.setMargins(0,dp(8),0,0); close.setLayoutParams(clp);
-        close.setOnClickListener(v->d.dismiss()); col.addView(close);
+        close.setOnClickListener(v->gateDismiss(d,acted,null)); col.addView(close);
         sv.addView(col); d.setContentView(sv);
         if(d.getWindow()!=null){ d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             d.getWindow().setLayout(-1,-2); }
+        if(!gateTry(d))return;
+        gateWatch(d,acted);
         d.show();
     }
     void gameMenu(File f){
@@ -812,17 +855,75 @@ public class MainActivity extends Activity {
                 else credits();
             });
     }
+    // ---------- 🧹 Liberar espacio (v1.6.5) ----------
+    // El ZIP del set se lee intacto, sin descomprimir: una sola copia
+    // importada junto a su BIOS/CHD, porque MAME/FBNeo buscan los
+    // archivos hermanos por nombre en la misma carpeta (una referencia
+    // SAF suelta no les sirve). Reimportar el mismo nombre pisa esa
+    // única copia. Liberar solo borra temporales y copias derivadas
+    // (ArcadePlus.isFreeable); nunca juegos, BIOS, estados ni saves.
+    List<File> freeableFiles(){
+        List<File> out=new ArrayList<>();
+        collectFreeable(getCacheDir(),"cache",out);
+        collectFreeable(getFilesDir(),"",out);
+        return out;
+    }
+    void collectFreeable(File f,String rel,List<File> out){
+        if(f==null||!f.exists())return;
+        if(f.isDirectory()){
+            if(rel.equals("states")||rel.equals("saves")||rel.equals("covers")
+                    ||rel.equals("system"))return;
+            if(rel.isEmpty()){
+                collectFreeable(new File(f,"roms"),"roms",out);
+                File[] fs=f.listFiles(); if(fs!=null)for(File c:fs)
+                    if(c.isFile()&&ArcadePlus.isFreeable(c.getName()))out.add(c);
+                return;
+            }
+            File[] fs=f.listFiles(); if(fs!=null)for(File c:fs)
+                collectFreeable(c,rel+"/"+c.getName(),out);
+            return;
+        }
+        if(ArcadePlus.isFreeable(rel))out.add(f);
+    }
+    void freeSpace(){
+        List<File> files=freeableFiles();
+        long bytes=0; for(File f:files)bytes+=f.length();
+        long romBytes=0; for(File f:games)romBytes+=f.length();
+        String msg="ZIP sin duplicar: cada set se lee intacto, sin descomprimir, en una sola copia "
+            +"importada junto a su BIOS/CHD (ej. neogeo.zip, que importas tú: no viene en la app). "
+            +"MAME/FBNeo buscan esos hermanos por nombre en la misma carpeta, por eso no se juega "
+            +"desde una referencia suelta del selector. Reimportar el mismo nombre pisa la única copia.\n\n"
+            +"Biblioteca importada: "+games.size()+" archivos · "+ArcadePlus.formatBytes(romBytes)
+            +" (no se toca).\n"
+            +"Liberable ahora: "+files.size()+" temporales/copias derivadas · "
+            +ArcadePlus.formatBytes(bytes)
+            +" (caché, .tmp/.bak y copias de cheat/samples/artwork junto a los ZIP; "
+            +"se recrean al jugar si el núcleo las pide).\n\n"
+            +"No se borran juegos, BIOS, CHD, estados, saves ni carátulas.";
+        if(files.isEmpty()||bytes==0){
+            sheet("🧹 Liberar espacio",msg+"\n\n✓ Ya está limpio: nada que liberar.",null,null);
+            return;
+        }
+        sheet("🧹 Liberar espacio",msg,
+            new String[]{"🧹 Liberar "+ArcadePlus.formatBytes(bytes)+" ahora"},w->{
+                int n=0; long freed=0;
+                for(File f:freeableFiles()){ long len=f.length();
+                    if(f.delete()){ n++; freed+=len; } }
+                toast("🧹 Liberados "+ArcadePlus.formatBytes(freed)+" ("+n+" archivos) · juegos y BIOS intactos");
+                refresh();
+            });
+    }
     void settings(){
         sheet("⚙ Ajustes","Orange Arcade v"+versionName()+"\nCréditos: zakponeck\nvargvikernes05@gmail.com\n\n"+
             "Núcleos: MAME 2003-Plus y FBNeo (libretro, FBNeo en arm64/ARM), licencias no comerciales: esta app es gratis, no se vende y no va a tiendas.\n"+
             "Puente libretro propio. Licencia completa dentro del APK (assets).\n\n"+
             "APK universal: arm64-v8a, armeabi-v7a, x86_64 y x86. Android 7+.\n"+
-            "ROMs: importa los ZIP tal cual (no los descomprimas); el nombre del ZIP es el set, ej. mslug.zip. "+
+            "ROMs: importa los ZIP tal cual (no los descomprimas); el nombre del ZIP es el set, ej. mslug.zip. Se lee intacto en una sola copia junto a su BIOS/CHD (☰ → Liberar espacio borra temporales y copias derivadas, nunca juegos ni BIOS). Resolución: el núcleo dibuja a su resolución nativa arcade (varía por juego); en el juego ☰ → Orientación y aspecto puedes topar la presentación a Original/480p/720p/1080p suave (bilineal, no render nativo). "+
             "BIOS y sets padre (neogeo.zip, etc.) se importan igual y quedan junto a los juegos.\n"+
             "Cheats: importa tu cheat.dat de MAME desde ☰ → Importar y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño, opacidad y ocultar/mostrar botón por botón; el ☰ siempre queda visible).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
-            "v1.6.4: 👁 ocultar/mostrar botón por botón en Editar controles (lista con conteo, mostrar todos, fantasma ✕ al mover, ☰ siempre visible; se guarda por perfil/orientación y restaurar conserva posición y tamaño). v1.6.3: 🎲 Juego al azar y 📊 Estadísticas de biblioteca en la barra lateral (☰), y botón ✕ junto al buscador para limpiar búsqueda y filtro de un toque. v1.6.2: cierre seguro al salir (hilos parados antes de descargar el núcleo, sin cierre por carrera) y Burst 4x ya no se queda pegado al abrir el menú o salir de la app. v1.6.1: pulido — COIN/START ya no se pegan (multitáctil por puntero y soltar botones al abrir menú/rotar/salir), juego y audio en pausa al abrir el menú o salir de la app, ritmo de frames sin deriva, estados/saves/importación/respaldo atómicos con topes anti ZIP-bomba (un corte ya no destruye el archivo bueno), rominfo con topes y CHD claro, menú lateral correcto al rotar y buscador manual de actualización en GitHub (☰). v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
+            "v1.6.5: pulido — menús con puerta única (doble toque no apila aperturas y la siguiente pantalla se encadena tras cerrar), botones que caían en otra opción corregidos (Macros, Tate, Modo de control), 🧹 Liberar espacio en ☰ (temporales y copias derivadas; ZIP intacto sin descomprimir en una sola copia), presentación Original/480p/720p/1080p suave honesta en Orientación y aspecto, controles por defecto sin solapes en vertical, juego dentro de los insets (notch/navegación) y aviso claro si un ZIP no abre en vez de pantalla negra. v1.6.4: 👁 ocultar/mostrar botón por botón en Editar controles (lista con conteo, mostrar todos, fantasma ✕ al mover, ☰ siempre visible; se guarda por perfil/orientación y restaurar conserva posición y tamaño). v1.6.3: 🎲 Juego al azar y 📊 Estadísticas de biblioteca en la barra lateral (☰), y botón ✕ junto al buscador para limpiar búsqueda y filtro de un toque. v1.6.2: cierre seguro al salir (hilos parados antes de descargar el núcleo, sin cierre por carrera) y Burst 4x ya no se queda pegado al abrir el menú o salir de la app. v1.6.1: pulido — COIN/START ya no se pegan (multitáctil por puntero y soltar botones al abrir menú/rotar/salir), juego y audio en pausa al abrir el menú o salir de la app, ritmo de frames sin deriva, estados/saves/importación/respaldo atómicos con topes anti ZIP-bomba (un corte ya no destruye el archivo bueno), rominfo con topes y CHD claro, menú lateral correcto al rotar y buscador manual de actualización en GitHub (☰). v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
             "botones pequeños sin cuadros naranjas y el ZIP importado se muestra resaltado en la biblioteca. "+
             "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
             "CHD, samples y artwork importables, lightgun, volante, Tate, overlays, DIP/servicio, "+
@@ -833,11 +934,11 @@ public class MainActivity extends Activity {
             "carátulas online solo al pedirlas, hiscores locales con exportar, torneos locales, "+
             "skins de cabina y shaders CRT/LCD/scanlines.",
             new String[]{"🎨 Skin de cabina","📺 Shader de pantalla","👥 Multijugador WiFi",
-                "🌐 Descargar carátulas faltantes (solo ahora)","🏅 Hiscores","🏆 Torneos","🏆 Logros locales","☁ Sync y respaldo"},w->{
+                "🌐 Descargar carátulas faltantes (solo ahora)","🏅 Hiscores","🏆 Torneos","🏆 Logros locales","☁ Sync y respaldo","🧹 Liberar espacio"},w->{
                 if(w==0)skinPicker(); else if(w==1)shaderPicker();
                 else if(w==2)multiMenu(null); else if(w==3)coverBulk();
                 else if(w==4)hiscores(null); else if(w==5)tournaments(null);
-                else if(w==6)achievements(); else syncDialog();
+                else if(w==6)achievements(); else if(w==7)syncDialog(); else freeSpace();
             });
     }
     void credits(){
@@ -1518,7 +1619,10 @@ public class MainActivity extends Activity {
         dialogView(title,null,col,ok,run);
     }
     void dialogView(String title,String msg,View body,String ok,Runnable run){
+        if(gateDialog!=null&&gateDialog.isShowing())return;
+        if(gateClosing){ gateQueue(()->dialogView(title,msg,body,ok,run)); return; }
         Dialog d=new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        final boolean[] acted={false};
         ScrollView sv=new ScrollView(this);
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(18),dp(18),dp(18),dp(18)); col.setBackground(grad(CARD,BG,dp(22)));
@@ -1531,13 +1635,15 @@ public class MainActivity extends Activity {
         b.setTextColor(ORANGE); b.setTypeface(Typeface.DEFAULT_BOLD); b.setMinHeight(dp(48));
         b.setBackground(round(surfaceHi(),dp(14),border()));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.setMargins(0,dp(14),0,dp(6));
-        b.setLayoutParams(lp); b.setOnClickListener(v->{d.dismiss(); run.run();}); col.addView(b);
+        b.setLayoutParams(lp); b.setOnClickListener(v->gateDismiss(d,acted,run)); col.addView(b);
         Button c=new Button(this); c.setText("Cancelar"); c.setAllCaps(false);
         c.setTextColor(CREAM); c.setTypeface(Typeface.DEFAULT_BOLD); c.setMinHeight(dp(48));
-        c.setBackground(round(surface(),dp(14),border())); c.setOnClickListener(v->d.dismiss()); col.addView(c);
+        c.setBackground(round(surface(),dp(14),border())); c.setOnClickListener(v->gateDismiss(d,acted,null)); col.addView(c);
         sv.addView(col); d.setContentView(sv);
         if(d.getWindow()!=null){ d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             d.getWindow().setLayout(-1,-2); }
+        if(!gateTry(d))return;
+        gateWatch(d,acted);
         d.show();
     }
 

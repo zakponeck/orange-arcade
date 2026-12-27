@@ -164,6 +164,36 @@ public class ArcadeLogicTest {
         java.util.List<String> hn=java.util.Arrays.asList(PadHidden.hideableNames(true,true));
         ok(hn.contains("D-PAD")&&hn.contains("COIN")&&hn.contains("START")&&hn.contains("BURST")&&hn.contains("P1/P2")&&hn.contains("R-STICK")&&!hn.contains("☰"),"inventario ocultable sin menu");
         ok(new java.util.HashSet<>(hn).size()==hn.size(),"sin duplicados ocultables");
+        // v1.6.5 despacho exacto del menú (antes por prefijo emoji)
+        ok(ArcadePlus.menuAction("🎬 Macros / combos","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("macros"),"macros no cae en clips");
+        ok(ArcadePlus.menuAction("🎬 Clips MP4/GIF","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("clips"),"clips sigue clips");
+        ok(ArcadePlus.menuAction("📺 Tate 90°","🎮 Normal","📺 Tate 90°","🖼 Sin overlay").equals("tate"),"tate no cae en shader");
+        ok(ArcadePlus.menuAction("📺 Shader: Suave (sin shader)","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("shader"),"shader sigue shader");
+        ok(ArcadePlus.menuAction("🎮 Normal","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("mode"),"modo normal no cae en editar");
+        ok(ArcadePlus.menuAction("🎮 Editar controles · 2 ocultos","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("edit"),"editar sigue editar");
+        ok(ArcadePlus.menuAction("🕹 Analógico (arrastra)","🕹 Analógico (arrastra)","📺 Normal","🖼 Sin overlay").equals("mode"),"analogico no cae en dip");
+        ok(ArcadePlus.menuAction("🕹 DIP switches y servicio","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("dip"),"dip sigue dip");
+        ok(ArcadePlus.menuAction("↺ Reiniciar juego","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("restart"),"reiniciar visible");
+        ok(ArcadePlus.menuAction("Salir","🎮 Normal","📺 Normal","🖼 Sin overlay").equals("exit"),"salir");
+        ok(ArcadePlus.menuAction("inventada","🎮 Normal","📺 Normal","🖼 Sin overlay").isEmpty(),"desconocida sin accion muda");
+        // v1.6.5 presentación honesta
+        ok(ArcadePlus.presentCap(1280,960,480)[1]==480&&ArcadePlus.presentCap(1280,960,480)[0]==640,"480p suave topa alto");
+        ok(ArcadePlus.presentCap(640,480,1080)[0]==640&&ArcadePlus.presentCap(640,480,1080)[1]==480,"1080 no agranda");
+        ok(ArcadePlus.presentCap(1280,960,0)[1]==960,"original sin tope");
+        ok(ArcadePlus.presentName(720).contains("720p suave"),"nombre presentacion");
+        // v1.6.5 Liberar espacio: solo derivados/temporales
+        ok(ArcadePlus.isFreeable("cache/7z.tmp-1"),"liberar cache");
+        ok(ArcadePlus.isFreeable("roms/mslug.zip.tmp-9"),"liberar tmp");
+        ok(ArcadePlus.isFreeable("roms/cheat.dat"),"liberar cheat derivado");
+        ok(ArcadePlus.isFreeable("roms/samples/mslug.zip"),"liberar samples derivado");
+        ok(ArcadePlus.isFreeable("roms/mame2003-plus/artwork/x.png"),"liberar artwork derivado");
+        ok(!ArcadePlus.isFreeable("roms/mslug.zip"),"nunca juego");
+        ok(!ArcadePlus.isFreeable("roms/neogeo.zip"),"nunca neogeo");
+        ok(!ArcadePlus.isFreeable("roms/kinst.chd"),"nunca chd");
+        ok(!ArcadePlus.isFreeable("states/mslug/1.state"),"nunca estados");
+        ok(!ArcadePlus.isFreeable("saves/mslug.sav"),"nunca saves");
+        ok(!ArcadePlus.isFreeable("covers/mslug.png"),"nunca caratulas");
+        ok(!ArcadePlus.isFreeable("system/samples/mslug.zip"),"samples original se conserva");
         System.out.println((total - fallos) + "/" + total + " pruebas OK");
         System.exit(fallos == 0 ? 0 : 1);
     }

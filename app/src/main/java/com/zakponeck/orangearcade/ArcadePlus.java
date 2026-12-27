@@ -323,4 +323,73 @@ final class ArcadePlus {
         if(size<=0)return -1;
         return new Random(seed).nextInt(size);
     }
+
+    // v1.6.5: despacho del menú del juego por acción exacta. Antes se
+    // despachaba por prefijo emoji y varias opciones caían en otra:
+    // Macros->Clips, Tate->Shader, Modo Normal->Editar controles y
+    // Analógico->DIP. Las coincidencias exactas (modo/tate/overlay
+    // actuales) van primero y el resto usa prefijos completos.
+    static String menuAction(String it,String modeName,String tateName,String overlayName){
+        if(it==null)return "";
+        if(it.equals(modeName))return "mode";
+        if(it.equals(tateName))return "tate";
+        if(it.equals(overlayName))return "overlay";
+        if(it.startsWith("💾 Guardar"))return "save";
+        if(it.startsWith("💾 Autoguardado"))return "autosave";
+        if(it.startsWith("🎮 Perfil"))return "profile";
+        if(it.startsWith("📂"))return "load";
+        if(it.startsWith("↺"))return "restart";
+        if(it.startsWith("↶"))return "rewind";
+        if(it.startsWith("🎮 Controles táctiles"))return "touchport";
+        if(it.startsWith("🎮 Editar"))return "edit";
+        if(it.startsWith("🧩"))return "cheats";
+        if(it.startsWith("⏩"))return "speed";
+        if(it.startsWith("🔊")||it.startsWith("🔇"))return "mute";
+        if(it.startsWith("📺 Shader"))return "shader";
+        if(it.startsWith("🎨"))return "skin";
+        if(it.startsWith("🏅"))return "score";
+        if(it.startsWith("📷"))return "shot";
+        if(it.startsWith("🎬 Macros"))return "macros";
+        if(it.startsWith("🎬 Clips"))return "clips";
+        if(it.startsWith("🕹 DIP"))return "dip";
+        if(it.startsWith("🧠"))return "core";
+        if(it.startsWith("👥 4"))return "local4";
+        if(it.startsWith("👥 Jugadores"))return "players";
+        if(it.startsWith("📤"))return "invite";
+        if(it.startsWith("👥 Resincronizar"))return "resync";
+        if(it.startsWith("🥊"))return "preset";
+        if(it.startsWith("🔥"))return "autofire";
+        if(it.startsWith("⚡"))return "perf";
+        if(it.startsWith("📐"))return "orientation";
+        if(it.startsWith("💬"))return "chat";
+        if(it.startsWith("⏱"))return "delay";
+        if(it.startsWith("👁"))return "spectator";
+        if(it.equals("Salir"))return "exit";
+        return "";
+    }
+    // v1.6.5: presentación honesta. El núcleo dibuja a su resolución
+    // nativa arcade (varía por juego); 480/720/1080 suave solo topa el
+    // alto al presentar en pantalla (bilineal), no es render nativo.
+    // capH<=0 = Original (llenar la pantalla como hasta ahora).
+    static int[] presentCap(int dw,int dh,int capH){
+        if(capH<=0||dh<=capH||dw<=0||dh<=0)return new int[]{dw,dh};
+        return new int[]{Math.max(1,Math.round(dw*(float)capH/dh)),capH};
+    }
+    static String presentName(int capH){
+        return capH<=0?"Original (llenar pantalla)":capH+"p suave (presentación)";
+    }
+    // v1.6.5: qué puede borrar «Liberar espacio». Solo temporales y
+    // copias derivadas que la app recrea (cheat/samples/artwork junto a
+    // los ZIP, donde el núcleo los busca). Nunca ZIP/CHD de juego ni
+    // BIOS (neogeo.zip incluido), estados, saves ni carátulas.
+    static boolean isFreeable(String rel){
+        if(rel==null)return false;
+        String r=rel.replace('\\','/');
+        if(r.contains(".tmp-")||r.contains(".bak-"))return true;
+        if(r.startsWith("cache/")||r.equals("cache"))return true;
+        if(r.equals("roms/cheat.dat"))return true;
+        if(r.startsWith("roms/mame2003-plus/"))return true;
+        if(r.startsWith("roms/samples/")||r.startsWith("roms/artwork/"))return true;
+        return false;
+    }
 }
