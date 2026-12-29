@@ -246,6 +246,13 @@ final class ArcadePlus {
         return x.length()>120?x.substring(0,120):x;
     }
     static int clampDelay(int frames){return Math.max(0,Math.min(12,frames));}
+    // v1.6.6: índice seguro para preferencias restauradas de un respaldo
+    // ajeno o de otra versión (skin/shader/modo/orientación fuera de rango
+    // cerraban la app al indexar el nombre). len<=0 -> 0.
+    static int clampIndex(int v,int len){
+        if(len<=0)return 0;
+        return Math.max(0,Math.min(len-1,v));
+    }
 
     // Respaldo incremental: manifiesto ruta|tamaño|mtime|crc
     static Map<String,String> manifest(String raw){

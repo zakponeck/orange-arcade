@@ -194,6 +194,13 @@ public class ArcadeLogicTest {
         ok(!ArcadePlus.isFreeable("saves/mslug.sav"),"nunca saves");
         ok(!ArcadePlus.isFreeable("covers/mslug.png"),"nunca caratulas");
         ok(!ArcadePlus.isFreeable("system/samples/mslug.zip"),"samples original se conserva");
+        // v1.6.6 clampIndex: respaldo ajeno fuera de rango no cierra la app
+        ok(ArcadePlus.clampIndex(0,6)==0,"clampIndex cero");
+        ok(ArcadePlus.clampIndex(5,6)==5,"clampIndex ultimo");
+        ok(ArcadePlus.clampIndex(99,6)==5,"clampIndex alto acota");
+        ok(ArcadePlus.clampIndex(-3,6)==0,"clampIndex negativo acota");
+        ok(ArcadePlus.clampIndex(3,0)==0,"clampIndex sin lista");
+        ok(ArcadePlus.clampDelay(99)==12&&ArcadePlus.clampDelay(-1)==0,"clampDelay rango");
         System.out.println((total - fallos) + "/" + total + " pruebas OK");
         System.exit(fallos == 0 ? 0 : 1);
     }

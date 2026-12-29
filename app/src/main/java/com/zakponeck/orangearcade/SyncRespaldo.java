@@ -222,9 +222,10 @@ class SyncRespaldo {
         for(String line:data.split("\n")){
             int i=line.indexOf('='); if(i<=0)continue;
             String k=line.substring(0,i), v=line.substring(i+1);
-            if(k.equals("skin")||k.equals("shader"))ed.putInt(k,(int)MainActivity.parseLong(v));
+            if(k.equals("skin"))ed.putInt(k,ArcadePlus.clampIndex((int)MainActivity.parseLong(v),Cabinet.SKIN_NAMES.length));
+            else if(k.equals("shader"))ed.putInt(k,ArcadePlus.clampIndex((int)MainActivity.parseLong(v),Cabinet.SHADER_NAMES.length));
             else if(k.startsWith("fav_")||k.startsWith("ach_")||k.equals("autosave"))ed.putBoolean(k,Boolean.parseBoolean(MainActivity.decF(v)));
-            else if(k.equals("net_delay"))ed.putInt(k,(int)MainActivity.parseLong(MainActivity.decF(v)));
+            else if(k.equals("net_delay"))ed.putInt(k,ArcadePlus.clampDelay((int)MainActivity.parseLong(MainActivity.decF(v))));
             else if(k.equals("control_sens")){try{ed.putFloat(k,Float.parseFloat(MainActivity.decF(v)));}catch(Exception ignored){}}
             else if(k.startsWith("vib_"))ed.putBoolean(k,Boolean.parseBoolean(MainActivity.decF(v)));
             else if(k.startsWith("scores_")||k.equals("tournaments")||k.startsWith("dip_")

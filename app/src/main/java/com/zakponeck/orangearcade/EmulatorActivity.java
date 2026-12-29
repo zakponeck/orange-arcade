@@ -95,7 +95,7 @@ public class EmulatorActivity extends Activity {
             name=n;id=i;this.x=x;this.y=y;this.w=w;this.h=h;this.kind=kind;this.color=color;}}
     static final int ORANGE=0xFFFF7A1A, RED=0xFFFF4B3E, YELLOW=0xFFFFC21A,
         BLUE=0xFF3E9BFF, GREEN=0xFF37C978, GREY=0xFFB8BDC7;
-    int preset(){return prefs.getInt("preset_"+MainActivity.base(rom),0);}
+    int preset(){return ArcadePlus.clampIndex(prefs.getInt("preset_"+MainActivity.base(rom),0),PRESET_NAMES.length);}
     List<Def> defs(){
         int pr=preset();
         boolean land=getResources().getConfiguration().orientation
@@ -270,7 +270,7 @@ public class EmulatorActivity extends Activity {
         spectator=getIntent().getBooleanExtra("spectator",false);
         localPort=spectator?9:("guest".equals(netMode)?1:0);
         netDelay=ArcadePlus.clampDelay(prefs.getInt("net_delay",2));
-        analogSens=prefs.getFloat("control_sens",1f);
+        analogSens=prefs.getFloat("control_sens",1f); if(!(analogSens>0.2f&&analogSens<3f))analogSens=1f;
         autofireRate=Math.max(2,Math.min(15,prefs.getInt("autofire_rate",6)));
         for(String x:prefs.getString("autofire_"+MainActivity.base(rom),"").split(","))
             try{if(!x.isEmpty())autofire.add(Integer.parseInt(x));}catch(Exception ignored){}
@@ -280,10 +280,11 @@ public class EmulatorActivity extends Activity {
         else if(orient==2)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         coreName=getIntent().getStringExtra("core"); if(coreName==null)coreName="mame";
         String mode=prefs.getString("mode_"+MainActivity.base(rom),"0,0,0");
-        try{ String[] mp=mode.split(","); controlMode=Integer.parseInt(mp[0]);
-            tate=Integer.parseInt(mp[1]); overlay=Integer.parseInt(mp[2]); }catch(Exception ignored){}
+        try{ String[] mp=mode.split(","); controlMode=ArcadePlus.clampIndex(Integer.parseInt(mp[0]),MODE_NAMES.length);
+            tate=ArcadePlus.clampIndex(Integer.parseInt(mp[1]),TATE_NAMES.length);
+            overlay=ArcadePlus.clampIndex(Integer.parseInt(mp[2]),OVERLAY_NAMES.length); }catch(Exception ignored){}
         artworkBmp=Extra.artwork(getFilesDir(),MainActivity.base(rom));
-        shader=prefs.getInt("shader",0); skinC=Cabinet.skin(prefs.getInt("skin",0));
+        shader=ArcadePlus.clampIndex(prefs.getInt("shader",0),Cabinet.SHADER_NAMES.length); skinC=Cabinet.skin(prefs.getInt("skin",0));
         smooth=shader!=4;
         root=new FrameLayout(this); root.setBackgroundColor(skinC[0]); root.setKeepScreenOn(true);
         // Insets: notch y navegación no tapan controles ni la píldora de red
@@ -345,8 +346,8 @@ public class EmulatorActivity extends Activity {
         String[] p=prefs.getString("perf_"+MainActivity.base(rom),"auto,auto,1").split(",");
         if(p.length>=3){
             try{frameskip=p[0].equals("auto")?0:Math.max(0,Math.min(3,Integer.parseInt(p[0])));}catch(Exception ignored){}
-            if(!p[1].equals("auto"))try{shader=Integer.parseInt(p[1]);}catch(Exception ignored){}
-            try{speed=Double.parseDouble(p[2]);}catch(Exception ignored){}
+            if(!p[1].equals("auto"))try{shader=ArcadePlus.clampIndex(Integer.parseInt(p[1]),Cabinet.SHADER_NAMES.length);}catch(Exception ignored){}
+            try{speed=Double.parseDouble(p[2]); if(!(speed>=0.25&&speed<=4))speed=1;}catch(Exception ignored){}
         }
     }
     void compatBump(boolean start,boolean ok,boolean crash,double fps){
@@ -1158,7 +1159,7 @@ public class EmulatorActivity extends Activity {
             "💾 Guardar estado","📂 Cargar estado","↺ Reiniciar juego","↶ Rewind (30 s)",
             "🎮 Editar controles"+(hiddenCount()>0?" · "+hiddenCount()+" ocultos":""),
             "🧩 Cheats","⏩ Velocidad: "+speed+"x",muted?"🔊 Activar sonido":"🔇 Silenciar",
-            "📺 Shader: "+Cabinet.SHADER_NAMES[shader],"🎨 Skin: "+Cabinet.SKIN_NAMES[prefs.getInt("skin",0)],
+            "📺 Shader: "+Cabinet.SHADER_NAMES[shader],"🎨 Skin: "+Cabinet.SKIN_NAMES[ArcadePlus.clampIndex(prefs.getInt("skin",0),Cabinet.SKIN_NAMES.length)],
             "🏅 Registrar puntaje","📷 Captura con marco/filtro","🎬 Clips MP4/GIF",
             MODE_NAMES[controlMode],TATE_NAMES[tate],OVERLAY_NAMES[overlay],
             "🕹 DIP switches y servicio",
@@ -1326,9 +1327,10 @@ public class EmulatorActivity extends Activity {
         toast("🎬 Reproduciendo macro");
     }
     void orientationMenu(){
-        int aspect=prefs.getInt("aspect_"+MainActivity.base(rom),0);
-        int orient=prefs.getInt("orient_"+MainActivity.base(rom),0);
+        int aspect=ArcadePlus.clampIndex(prefs.getInt("aspect_"+MainActivity.base(rom),0),4);
+        int orient=ArcadePlus.clampIndex(prefs.getInt("orient_"+MainActivity.base(rom),0),3);
         int present=prefs.getInt("present_h",0);
+        if(present!=0&&present!=480&&present!=720&&present!=1080)present=0;
         sheet("📐 Orientación, aspecto y presentación","Orientación: "+new String[]{"Libre","Vertical bloqueada","Horizontal bloqueada"}[orient]+
             "\nAspecto: "+new String[]{"Original","4:3","Estirar pantalla","Entero x2/x3"}[aspect]+
             "\nPresentación: "+ArcadePlus.presentName(present)+

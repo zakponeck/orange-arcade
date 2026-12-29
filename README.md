@@ -23,6 +23,19 @@ Emulador arcade para Android de **zakponeck**
   TV/tablet/foldable. Créditos en Ajustes: zakponeck
   (vargvikernes05@gmail.com).
 
+## v1.6.6 (pulido)
+- **Preferencias restauradas fuera de rango ya no cierran la app:** skin,
+  shader, modo/tate/overlay, orientación, aspecto, preset, retardo WiFi,
+  sensibilidad analógica y velocidad se acotan a su rango al leerlos y al
+  restaurar un respaldo (antes un valor ajeno podía tumbar el menú).
+  Lógica pura `ArcadePlus.clampIndex`, probada en JVM dentro de `build.sh`.
+- **⚙ Ajustes** trae novedades y 🧪 qué probar; la invitación WiFi dice la
+  versión real (v1.6.6).
+- Sin cambios de núcleos (MAME 2003-Plus/FBNeo exactos de v1.6.5), ZIP,
+  BIOS, estados ni controles. Misma firma: instala encima. **Fuera de
+  tiendas** (licencias no comerciales), sin juegos ni BIOS (`neogeo.zip`
+  lo importas tú). Compilado no es probado: falta prueba en el realme C75.
+
 ## v1.6.5
 - Pulido: **puerta única de menús** en biblioteca y juego (doble toque no
   apila aperturas; la siguiente pantalla se encadena tras cerrar y el

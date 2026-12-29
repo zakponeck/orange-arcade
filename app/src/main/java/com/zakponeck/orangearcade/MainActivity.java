@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
     }
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
     String versionName(){ try{ return getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
-        catch(Exception e){ return "1.6.5"; } }
+        catch(Exception e){ return "1.6.6"; } }
     // Premium compacto: superficies oscuras neutras, el acento solo en texto/borde fino
     static int mix(int a,int b,float t){
         return Color.rgb(Math.round(Color.red(a)+(Color.red(b)-Color.red(a))*t),
@@ -923,6 +923,7 @@ public class MainActivity extends Activity {
             "Cheats: importa tu cheat.dat de MAME desde ☰ → Importar y actívalos en el menú del juego.\n"+
             "Controles: COIN mete moneda, START empieza; en el juego, ☰ → Editar controles (mover, pellizcar, tamaño, opacidad y ocultar/mostrar botón por botón; el ☰ siempre queda visible).\n\n"+
             "No incluye juegos, ROMs ni BIOS. Usa solo copias de tus propias placas.\n\n"+
+            "✨ v1.6.6 (pulido): preferencias restauradas fuera de rango ya no cierran la app (skin/shader/modo/tate/overlay/orientación/aspecto/preset se acotan a su lista), la invitación WiFi dice la versión real y aquí queda qué probar. 🧪 Prueba en tu teléfono: abrir un Neo Geo con tu neogeo.zip, ☰ → Reiniciar juego (confirmación), COIN/START, Editar controles (ocultar un botón) y Liberar espacio. ⚠️ Fuera de tiendas (MAME/FBNeo no comercial), sin juegos ni BIOS; presentación suave no es render nativo. Misma firma: instala encima.\n\n"+
             "v1.6.5: pulido — menús con puerta única (doble toque no apila aperturas y la siguiente pantalla se encadena tras cerrar), botones que caían en otra opción corregidos (Macros, Tate, Modo de control), 🧹 Liberar espacio en ☰ (temporales y copias derivadas; ZIP intacto sin descomprimir en una sola copia), presentación Original/480p/720p/1080p suave honesta en Orientación y aspecto, controles por defecto sin solapes en vertical, juego dentro de los insets (notch/navegación) y aviso claro si un ZIP no abre en vez de pantalla negra. v1.6.4: 👁 ocultar/mostrar botón por botón en Editar controles (lista con conteo, mostrar todos, fantasma ✕ al mover, ☰ siempre visible; se guarda por perfil/orientación y restaurar conserva posición y tamaño). v1.6.3: 🎲 Juego al azar y 📊 Estadísticas de biblioteca en la barra lateral (☰), y botón ✕ junto al buscador para limpiar búsqueda y filtro de un toque. v1.6.2: cierre seguro al salir (hilos parados antes de descargar el núcleo, sin cierre por carrera) y Burst 4x ya no se queda pegado al abrir el menú o salir de la app. v1.6.1: pulido — COIN/START ya no se pegan (multitáctil por puntero y soltar botones al abrir menú/rotar/salir), juego y audio en pausa al abrir el menú o salir de la app, ritmo de frames sin deriva, estados/saves/importación/respaldo atómicos con topes anti ZIP-bomba (un corte ya no destruye el archivo bueno), rominfo con topes y CHD claro, menú lateral correcto al rotar y buscador manual de actualización en GitHub (☰). v1.6.0: compatibilidad por núcleo con historial/FPS y cuarentena de autoguardado, biblioteca con metadatos/filtros/colecciones/duplicados, controles especiales y autofire, MP4 con audio 10/30/60 s y GIF, cheats con buscador/favoritos y DIP honesto por núcleo, multijugador con diagnóstico/espectador/chat/retardo, rendimiento por juego, respaldo incremental verificado y TV/mando. v1.5.0: autoguardado con Continuar, perfiles de controles por juego, lista de BIOS/sets/CHD/samples que faltan con importar ahí, FBNeo incluido de verdad (arm64/ARM; en x86 se usa MAME), filtros curvatura/fósforo/neón y marcos nuevos, RA local con compartir texto (no oficial), salas multijugador con nombre y contraseña, y pulido (arranque fluido, blancos táctiles 48dp, insets, sin opciones muertas). v1.4.1: Android 7 corregido. v1.4.0: multijugador 2-4P con salas cercanas, invitación compartible, lista de jugadores/ping y reconexión automática. v1.3.2: pulido — biblioteca fluida, COIN/START visibles, batería con aviso. Diseño compacto premium, biblioteca arriba y barra lateral deslizable (☰ o borde izquierdo), "+
             "botones pequeños sin cuadros naranjas y el ZIP importado se muestra resaltado en la biblioteca. "+
             "v1.3: aviso de BIOS faltante (neogeo.zip y otros), verificar ROMset (CRC/BIOS/padre), "+
@@ -1402,13 +1403,13 @@ public class MainActivity extends Activity {
             "; descubrimiento UDP "+NetPlay.DISCOVERY_PORT+
             ".\nMisma WiFi: buscar salas cercanas. Otra casa: misma VPN en ambos y entrar por IP virtual. "+
             "Internet directo solo con puertos reenviados; CGNAT puede bloquearlo aunque el código sea correcto."+
-            "\n\nRetardo de entrada actual: "+prefs.getInt("net_delay",2)+" frames (se cambia dentro del juego ☰ → Multijugador).",
+            "\n\nRetardo de entrada actual: "+ArcadePlus.clampDelay(prefs.getInt("net_delay",2))+" frames (se cambia dentro del juego ☰ → Multijugador).",
             new String[]{"👥 Multijugador WiFi"},w->multiMenu(null));
     }
     // ---------- 🎨 Cabina: skins y shaders ----------
     void cabinetMenu(){
-        sheet("🎨 Cabina","Skin actual: "+Cabinet.SKIN_NAMES[prefs.getInt("skin",0)]
-            +"\nShader actual: "+Cabinet.SHADER_NAMES[prefs.getInt("shader",0)],
+        sheet("🎨 Cabina","Skin actual: "+Cabinet.SKIN_NAMES[ArcadePlus.clampIndex(prefs.getInt("skin",0),Cabinet.SKIN_NAMES.length)]
+            +"\nShader actual: "+Cabinet.SHADER_NAMES[ArcadePlus.clampIndex(prefs.getInt("shader",0),Cabinet.SHADER_NAMES.length)],
             new String[]{"🎨 Cambiar skin de cabina","📺 Cambiar shader de pantalla"},w->{
             if(w==0)skinPicker(); else shaderPicker(); });
     }
